@@ -7,3 +7,5 @@ Aplicație personală pentru un program de 66 de zile de obiceiuri: sarcini ziln
 Datele stau doar pe telefon. Fă din când în când un export din Setări → Backup.
 
 Teste: `node --test tests/*.test.mjs`
+
+Font: Rajdhani (SIL Open Font License), inclus în `fonts/`.

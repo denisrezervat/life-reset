@@ -10,10 +10,9 @@ const PHASES = [['Inspiră', 1], ['Ține', 1], ['Expiră', 0.55], ['Ține', 0.55
 
 export function renderTools(root) {
   root.innerHTML = `
-    <h1>Unelte</h1>
-    <p class="muted">Folosește-le când te blochezi într-un obicei.</p>
-    <section class="tool" aria-labelledby="f-h">
-      <h2 id="f-h" style="margin-top:0">Focus</h2>
+    <p class="sys">Folosește-le când te blochezi într-un obicei.</p>
+    <section class="panel tool open" aria-labelledby="f-h">
+      <div class="ptitle" id="f-h">Focus</div>
       <div class="muted" id="f-mode"></div>
       <div class="time" id="f-time"></div>
       <div class="row">
@@ -21,8 +20,8 @@ export function renderTools(root) {
         <button class="btn ghost" id="f-reset">Resetează</button>
       </div>
     </section>
-    <section class="tool" aria-labelledby="b-h">
-      <h2 id="b-h" style="margin-top:0">Respirație</h2>
+    <section class="panel tool" aria-labelledby="b-h">
+      <div class="ptitle" id="b-h">Respirație</div>
       <p class="muted" style="margin:0">Respirație în pătrat: 4 secunde pe fiecare fază.</p>
       <div class="breath" id="b-circle"><span id="b-phase">Pregătit</span></div>
       <div class="muted" id="b-left">&nbsp;</div>

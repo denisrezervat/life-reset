@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   newState, dayIndex, toggleTask, isDayComplete, processDays,
-  levelInfo, suggestTasks, importState, addDays,
+  levelInfo, suggestTasks, importState, addDays, rankFor, attrPoints, ATTRS,
 } from '../js/logic.js';
 
 const T = [
@@ -104,7 +104,7 @@ test('dayIndex is 1-based and continues past 66', () => {
 test('importState rejects invalid input and accepts valid state', () => {
   assert.throws(() => importState('{'));
   assert.throws(() => importState('{"a":1}'));
-  const s = newState(D0, T);
+  const s = newState(D0, T.map((t) => ({ ...t, attr: 'str' })));
   assert.deepEqual(importState(JSON.stringify(s)), s);
 });
 
@@ -138,4 +138,28 @@ test('review: xp removed on uncheck equals xp awarded, even if difficulty change
   s.tasks.find(t => t.id === 'c').difficulty = 'easy';
   s = toggleTask(s, D0, 'c');
   assert.equal(s.xp, 0);
+});
+
+test('rankFor thresholds E..S', () => {
+  const r = (l) => rankFor(l);
+  assert.deepEqual([1, 4, 5, 9, 10, 19, 20, 34, 35, 49, 50, 80].map(r),
+    ['E', 'E', 'D', 'D', 'C', 'C', 'B', 'B', 'A', 'A', 'S', 'S']);
+});
+
+test('attributes: check adds a point to the task attribute, uncheck removes it', () => {
+  let s = newState(D0, [{ id: 'a', title: 'A', difficulty: 'easy', attr: 'str' }, { id: 'b', title: 'B', difficulty: 'easy', attr: 'int' }]);
+  s = toggleTask(s, D0, 'a'); s = toggleTask(s, D0, 'b');
+  s = toggleTask(s, addDays(D0, 1), 'a');
+  assert.deepEqual(attrPoints(s), { str: 2, vit: 0, int: 1, dis: 0, foc: 0 });
+  s.tasks[0].attr = 'vit'; // schimbarea ulterioară nu rescrie trecutul
+  s = toggleTask(s, D0, 'a');
+  assert.deepEqual(attrPoints(s), { str: 1, vit: 0, int: 1, dis: 0, foc: 0 });
+});
+
+test('suggestTasks gives every task a valid attribute; import accepts tasks without attr', () => {
+  const t = suggestTasks({ sleep: 'bad', sport: 'none', screen: 'high', mind: 'none', goal: 'focus' });
+  for (const x of t) assert.ok(Object.keys(ATTRS).includes(x.attr));
+  const s = newState(D0, T);
+  assert.equal(importState(JSON.stringify(s)).tasks[0].attr, 'dis');
+  assert.throws(() => importState(JSON.stringify({ ...s, tasks: [{ id: 'x', title: 'X', difficulty: 'easy', attr: 'zzz' }] })));
 });

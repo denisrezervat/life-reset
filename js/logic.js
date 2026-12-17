@@ -2,6 +2,16 @@
 export const XP = { easy: 10, medium: 20, hard: 30 };
 export const HARD_MODE_PENALTY = 50;
 export const PROGRAM_LENGTH = 66;
+export const ATTRS = { str: 'Forță', vit: 'Vitalitate', int: 'Inteligență', dis: 'Disciplină', foc: 'Focus' };
+const RANKS = [[50, 'S'], [35, 'A'], [20, 'B'], [10, 'C'], [5, 'D'], [1, 'E']];
+export const rankFor = (level) => RANKS.find(([min]) => level >= min)[1];
+
+// Puncte pe atribut: câte sarcini din fiecare atribut ai bifat, așa cum erau atunci.
+export function attrPoints(s) {
+  const p = Object.fromEntries(Object.keys(ATTRS).map((k) => [k, 0]));
+  for (const day of Object.values(s.days)) for (const a of Object.values(day.attrs ?? {})) if (a in p) p[a]++;
+  return p;
+}
 
 const clone = (s) => structuredClone(s);
 
@@ -47,9 +57,11 @@ export function toggleTask(s, date, taskId) {
     day.done.splice(i, 1);
     s.xp = Math.max(0, s.xp - (awarded[taskId] ?? XP[task.difficulty]));
     delete awarded[taskId];
+    if (day.attrs) delete day.attrs[taskId];
   } else {
     day.done.push(taskId);
     awarded[taskId] = XP[task.difficulty];
+    (day.attrs ??= {})[taskId] = task.attr ?? 'dis';
     s.xp += awarded[taskId];
   }
   return s;
@@ -96,15 +108,15 @@ export const newId = () => Date.now().toString(36) + (seq++).toString(36);
 
 export function suggestTasks(a) {
   const t = [];
-  const add = (title, difficulty) => t.push({ id: 't' + t.length + newId(), title, difficulty });
-  add('Bea 2 litri de apă', 'easy');
-  add(a.sleep === 'bad' ? 'La somn înainte de 23:00' : 'Trezire la aceeași oră', 'medium');
-  add(a.sport === 'none' ? 'Plimbare de 20 de minute' : '30 de minute de sport', a.sport === 'none' ? 'easy' : 'hard');
-  add(a.screen === 'high' ? 'Fără telefon prima oră după trezire' : 'Max. 2 ore de social media', 'hard');
-  add(a.mind === 'none' ? 'Citește 10 pagini' : '10 minute de meditație', 'medium');
-  if (a.goal === 'discipline') add('Duș rece', 'hard');
-  else if (a.goal === 'focus') add('O sesiune de focus de 25 de minute', 'medium');
-  else add('Scrie în jurnal', 'easy');
+  const add = (title, difficulty, attr) => t.push({ id: 't' + t.length + newId(), title, difficulty, attr });
+  add('Bea 2 litri de apă', 'easy', 'vit');
+  add(a.sleep === 'bad' ? 'La somn înainte de 23:00' : 'Trezire la aceeași oră', 'medium', 'vit');
+  add(a.sport === 'none' ? 'Plimbare de 20 de minute' : '30 de minute de sport', a.sport === 'none' ? 'easy' : 'hard', 'str');
+  add(a.screen === 'high' ? 'Fără telefon prima oră după trezire' : 'Max. 2 ore de social media', 'hard', 'foc');
+  add(a.mind === 'none' ? 'Citește 10 pagini' : '10 minute de meditație', 'medium', a.mind === 'none' ? 'int' : 'foc');
+  if (a.goal === 'discipline') add('Duș rece', 'hard', 'dis');
+  else if (a.goal === 'focus') add('O sesiune de focus de 25 de minute', 'medium', 'foc');
+  else add('Scrie în jurnal', 'easy', 'int');
   return t;
 }
 
@@ -116,11 +128,12 @@ export function importState(json) {
   const ok = s && typeof s === 'object'
     && DATE.test(s.startDate) && DATE.test(s.lastProcessed)
     && Array.isArray(s.tasks) && s.tasks.every((t) => t && typeof t.id === 'string' && /^[\w-]+$/.test(t.id)
-      && typeof t.title === 'string' && Object.hasOwn(XP, t.difficulty))
+      && typeof t.title === 'string' && Object.hasOwn(XP, t.difficulty) && (t.attr === undefined || Object.hasOwn(ATTRS, t.attr)))
     && s.days && typeof s.days === 'object'
     && Object.entries(s.days).every(([d, v]) => DATE.test(d) && v && Array.isArray(v.done))
     && [s.xp, s.streak, s.bestStreak, s.freezes].every(nat) && Number.isInteger(s.programLength) && s.programLength > 0
     && s.settings && typeof s.settings === 'object';
   if (!ok) throw new Error('Fișier de backup invalid');
+  for (const t of s.tasks) t.attr ??= 'dis'; // date din v1, fără atribute
   return s;
 }

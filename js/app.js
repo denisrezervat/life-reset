@@ -1,6 +1,6 @@
 import {
-  newState, dayIndex, toggleTask, isDayComplete, processDays, levelInfo,
-  suggestTasks, importState, addDays, todayStr, newId, XP,
+  newState, dayIndex, toggleTask, isDayComplete, processDays, levelInfo, rankFor, attrPoints, ATTRS,
+  suggestTasks, importState, addDays, todayStr, newId, XP, HARD_MODE_PENALTY,
 } from './logic.js';
 import { QUOTES, CATEGORIES, QUESTIONS } from './content.js';
 import { play, setEnabled } from './sounds.js';
@@ -10,11 +10,13 @@ const KEY = 'lifereset.v1';
 const view = document.getElementById('view');
 const tabs = document.getElementById('tabs');
 const DIFF = { easy: 'Ușor', medium: 'Mediu', hard: 'Greu' };
+const SHORT = { str: 'FOR', vit: 'VIT', int: 'INT', dis: 'DIS', foc: 'FOC' };
 const MONTHS = ['ian.', 'feb.', 'mar.', 'apr.', 'mai', 'iun.', 'iul.', 'aug.', 'sept.', 'oct.', 'nov.', 'dec.'];
 
 let state = null;
 let tab = 'today';
 let viewDate = todayStr();
+let greeted = false;
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const niceDate = (d) => { const [, m, day] = d.split('-'); return `${+day} ${MONTHS[+m - 1]}`; };
@@ -35,16 +37,26 @@ function toast(msg) {
   toast.t = setTimeout(() => t.classList.remove('show'), 2400);
 }
 
-// Efecte de joc: +XP care urcă, scântei, ecran de nivel nou, tremur.
+// Text care apare literă cu literă, ca un mesaj de sistem.
+function typeText(el, text, speed = 22) {
+  if (!el) return;
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { el.textContent = text; return; }
+  el.textContent = '';
+  let i = 0;
+  const t = setInterval(() => { el.textContent = text.slice(0, ++i); if (i >= text.length) clearInterval(t); }, speed);
+}
+
+// ---------- Efecte de joc ----------
+
 function burstAt(el, text, color) {
   if (!el) return;
   const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
   const t = document.createElement('div');
-  t.className = 'fx xp'; t.textContent = text; t.style.left = x + 'px'; t.style.top = (y - 20) + 'px';
+  t.className = 'fx xp'; t.textContent = text; t.style.left = x + 70 + 'px'; t.style.top = (y - 18) + 'px';
   document.body.append(t);
-  for (let i = 0; i < 10; i++) {
-    const p = document.createElement('div'), a = (i / 10) * Math.PI * 2, d = 26 + Math.random() * 18;
-    p.className = 'fx spark'; p.style.left = x + 'px'; p.style.top = y + 'px'; p.style.background = color;
+  for (let i = 0; i < 12; i++) {
+    const p = document.createElement('div'), a = (i / 12) * Math.PI * 2, d = 24 + Math.random() * 20;
+    p.className = 'fx spark'; p.style.left = x + 'px'; p.style.top = y + 'px'; p.style.background = color; p.style.color = color;
     p.style.setProperty('--x', Math.cos(a) * d + 'px'); p.style.setProperty('--y', Math.sin(a) * d + 'px');
     document.body.append(p);
     setTimeout(() => p.remove(), 600);
@@ -52,12 +64,17 @@ function burstAt(el, text, color) {
   setTimeout(() => t.remove(), 1000);
 }
 
-function levelUp(n) {
+function systemPopup(title, big, sub, gold = false) {
   const o = document.createElement('div');
   o.className = 'levelup';
-  o.innerHTML = `<div><b>NIVEL ${n}</b><span>Ai urcat de nivel</span></div>`;
+  o.innerHTML = `<div class="panel open"><div class="ptitle">${title}</div><b class="${gold ? 'gold' : ''}">${big}</b><span class="muted">${sub}</span></div>`;
   document.body.append(o);
-  setTimeout(() => o.remove(), 1900);
+  setTimeout(() => o.remove(), 2300);
+}
+
+function flash() {
+  document.body.classList.remove('flash'); void document.body.offsetWidth; document.body.classList.add('flash');
+  setTimeout(() => document.body.classList.remove('flash'), 400);
 }
 
 function shake() {
@@ -67,22 +84,22 @@ function shake() {
 function confetti() {
   const box = document.createElement('div');
   box.className = 'confetti';
-  const colors = ['#f2a65a', '#f7c98f', '#8fb3ff', '#7fbf8e', '#e86f6f'];
-  for (let i = 0; i < 60; i++) {
+  const colors = ['#4cc9ff', '#b5ecff', '#5ee6a8', '#ffcf5a'];
+  for (let i = 0; i < 50; i++) {
     const p = document.createElement('i');
     p.style.left = Math.random() * 100 + 'vw';
-    p.style.background = colors[i % colors.length];
-    p.style.setProperty('--d', 1.8 + Math.random() * 1.6 + 's');
-    p.style.setProperty('--x', (Math.random() - .5) * 200 + 'px');
-    p.style.setProperty('--r', Math.random() * 720 + 'deg');
+    p.style.background = p.style.color = colors[i % colors.length];
+    p.style.setProperty('--d', 1.4 + Math.random() * 1.4 + 's');
+    p.style.setProperty('--x', (Math.random() - .5) * 120 + 'px');
     p.style.animationDelay = Math.random() * .4 + 's';
     box.append(p);
   }
   document.body.append(box);
-  setTimeout(() => box.remove(), 4000);
+  setTimeout(() => box.remove(), 3500);
 }
 
-// Zi curentă: păstrează seria vizibilă și când ziua de azi e deja completă.
+// ---------- Stare ----------
+
 const liveStreak = () => state.streak + (isDayComplete(state, todayStr()) ? 1 : 0);
 
 function refreshDay() {
@@ -116,38 +133,58 @@ function toggle(id, date = viewDate) {
     el?.classList.add('pop');
     burstAt(el?.querySelector('.box'), `+${state.days[date].xp[id]} XP`, `var(--${task.difficulty})`);
   }
-  if (after > before) { play('level'); levelUp(after); if (nowComplete && !wasComplete) confetti(); }
-  else if (nowComplete && !wasComplete) { play('complete'); confetti(); shake(); toast(`Ziua ${dayIndex(state, date)} e completă!`); }
-  else play(wasDone ? 'uncheck' : 'check');
+  if (after > before) {
+    const newRank = rankFor(after) !== rankFor(before);
+    play('level'); flash();
+    setTimeout(() => systemPopup(newRank ? 'Rang nou' : 'Nivel crescut', newRank ? `RANG ${rankFor(after)}` : `NIVEL ${after}`,
+      newRank ? `Nivelul ${after}` : 'Toate atributele tale contează.', newRank), 150);
+    if (nowComplete && !wasComplete) confetti();
+  } else if (nowComplete && !wasComplete) {
+    play('complete'); confetti(); shake(); flash();
+    setTimeout(() => systemPopup('Misiune îndeplinită', `ZIUA ${dayIndex(state, date)}`, `Seria: ${liveStreak()} ${liveStreak() === 1 ? 'zi' : 'zile'}`, true), 150);
+  } else play(wasDone ? 'uncheck' : 'check');
 }
 
 // ---------- Ecrane ----------
 
+function statusBar() {
+  const li = levelInfo(state.xp), r = rankFor(li.level);
+  return `<div class="status">
+    <div class="rank ${r}" aria-label="Rang ${r}">${r}</div>
+    <div class="lv">NIVEL ${li.level}</div><div class="xpn">${li.intoLevel} / ${li.needed} XP</div>
+    <div class="xpbar"><i style="width:${(li.intoLevel / li.needed) * 100}%"></i></div></div>`;
+}
+
 function renderOnboarding(step = 0, answers = {}) {
   tabs.hidden = true;
   if (step === 0) {
-    view.innerHTML = `<div class="onb">
-      <h1>66 de zile.<br>O versiune nouă a ta.</h1>
-      <p class="muted">Răspunde la 5 întrebări și îți propun obiceiurile zilnice. Le poți schimba oricând.</p>
-      <button class="btn" id="go">Începe</button></div>`;
+    view.innerHTML = `<div class="onb"><div class="panel open">
+      <div class="ptitle">Notificare</div>
+      <p class="sys" id="msg"></p>
+      <p class="muted">5 întrebări scurte, apoi primești misiunea zilnică. O poți schimba oricând.</p>
+      <div class="actions"><button class="btn" id="go">Accept</button></div></div></div>`;
+    typeText(view.querySelector('#msg'), 'Ai fost înscris într-un program de 66 de zile. Vei deveni mai puternic în fiecare zi.');
+    play('open');
     view.querySelector('#go').onclick = () => renderOnboarding(1, answers);
     return;
   }
   if (step <= QUESTIONS.length) {
     const q = QUESTIONS[step - 1];
-    view.innerHTML = `<div class="onb">
-      <div class="step">Întrebarea ${step} din ${QUESTIONS.length}</div>
-      <h1>${q.q}</h1>
-      ${q.a.map(([v, l]) => `<button class="choice" data-v="${v}">${l}</button>`).join('')}</div>`;
+    view.innerHTML = `<div class="onb"><div class="panel open">
+      <div class="ptitle">Evaluare ${step}/${QUESTIONS.length}</div>
+      <h1 style="font-size:1.5rem;margin-bottom:14px">${q.q}</h1>
+      ${q.a.map(([v, l]) => `<button class="choice" data-v="${v}" style="margin-bottom:8px">${l}</button>`).join('')}</div></div>`;
     view.querySelectorAll('.choice').forEach((b) => b.onclick = () => renderOnboarding(step + 1, { ...answers, [q.key]: b.dataset.v }));
     return;
   }
   const tasks = suggestTasks(answers);
-  view.innerHTML = `<div class="onb">
-    <h1>Planul tău zilnic</h1>
-    <p class="muted">Bifează-le pe toate în fiecare zi ca să-ți crească seria. Le poți edita din Setări.</p>
-    <ul class="tasks">${tasks.map((t) => `<li class="task ${t.difficulty}"><span class="box"></span><span class="name">${esc(t.title)}</span><span class="pts">+${XP[t.difficulty]} XP</span></li>`).join('')}</ul>
-    <button class="btn" id="start">Pornește ziua 1</button></div>`;
+  view.innerHTML = `<div class="onb"><div class="panel open">
+    <div class="ptitle">Misiune zilnică</div>
+    <p class="sys" id="msg"></p>
+    <ul class="tasks">${tasks.map((t) => `<li><div class="task ${t.difficulty}"><span class="box"></span><span class="name">${esc(t.title)}</span>
+      <span class="meta"><b>+${XP[t.difficulty]} XP</b>+1 ${SHORT[t.attr]}</span></div></li>`).join('')}</ul>
+    <div class="actions"><button class="btn" id="start">Începe ziua 1</button></div></div></div>`;
+  typeText(view.querySelector('#msg'), 'Misiunea ta a fost generată. Îndeplinește-o în fiecare zi.');
   view.querySelector('#start').onclick = () => {
     state = newState(todayStr(), tasks);
     save();
@@ -161,32 +198,37 @@ function renderToday() {
   const today = todayStr();
   const idx = dayIndex(state, viewDate);
   const done = state.days[viewDate]?.done ?? [];
-  const p = state.tasks.length ? state.tasks.filter((t) => done.includes(t.id)).length / state.tasks.length : 0;
-  const q = quoteFor(viewDate);
   const past = viewDate < today;
+  const complete = isDayComplete(state, viewDate);
   const over = dayIndex(state, today) > state.programLength;
+  const q = quoteFor(viewDate);
+  const earned = Object.values(state.days[viewDate]?.xp ?? {}).reduce((a, b) => a + b, 0);
   view.innerHTML = `
+    ${statusBar()}
     <div class="dayhead">
       <button class="icon-btn" id="prev" aria-label="Ziua anterioară" ${viewDate <= state.startDate ? 'disabled' : ''}>‹</button>
-      <div class="title"><h1>Ziua ${idx} din ${state.programLength}</h1>
-        <div class="sub">${viewDate === today ? 'Azi' : niceDate(viewDate)} · seria ${liveStreak()} ${liveStreak() === 1 ? 'zi' : 'zile'}</div></div>
+      <div class="center"><h1>ZIUA ${idx} / ${state.programLength}</h1>
+        <div class="sub">${viewDate === today ? 'Azi' : niceDate(viewDate)} · serie ${liveStreak()} · înghețări ${state.freezes}</div></div>
       <button class="icon-btn" id="next" aria-label="Ziua următoare" ${viewDate >= today ? 'disabled' : ''}>›</button>
     </div>
-    ${over ? `<div class="banner"><p>Ai terminat cele ${state.programLength} de zile. Continui încă 66?</p><button class="btn small" id="extend">Prelungește cu 66 de zile</button></div>` : ''}
-    <div class="horizon" style="--p:${p}" role="img" aria-label="Progresul zilei: ${Math.round(p * 100)}%">
-      <div class="sun"></div><div class="ground"></div>
-      <span class="label">${done.length}/${state.tasks.length} făcute</span>
-      <span class="xp">${state.xp} XP · nivel ${levelInfo(state.xp).level}</span>
-    </div>
-    ${past ? `<p class="muted">Zi trecută: o poți vedea, dar seria s-a calculat deja.</p>` : ''}
-    <ul class="tasks">${state.tasks.map((t) => `<li><button class="task ${t.difficulty} ${done.includes(t.id) ? 'done' : ''}" data-id="${t.id}" aria-pressed="${done.includes(t.id)}" ${past ? 'disabled' : ''}>
-      <span class="box"></span><span class="name">${esc(t.title)}</span><span class="pts">+${XP[t.difficulty]}</span></button></li>`).join('')}</ul>
-    ${state.tasks.length ? '' : '<p class="muted">Nu ai sarcini. Adaugă din Setări.</p>'}
-    <h2>Gândul zilei</h2>
-    <div class="quote"><div class="cat">${q.cat}</div><p>${q.text}</p></div>`;
+    ${over ? `<div class="panel"><p style="margin-top:0">Ai terminat cele ${state.programLength} de zile. Continui încă 66?</p><button class="btn small" id="extend">Prelungește</button></div>` : ''}
+    <section class="panel ${greeted ? '' : 'open'}">
+      <div class="ptitle">Misiune zilnică</div>
+      ${viewDate === today && !greeted ? '<p class="sys" id="msg"></p>' : ''}
+      ${past ? '<p class="sys">Zi închisă. O poți doar vedea.</p>' : ''}
+      <ul class="tasks">${state.tasks.map((t) => `<li><button class="task ${t.difficulty} ${done.includes(t.id) ? 'done' : ''}" data-id="${t.id}" aria-pressed="${done.includes(t.id)}" ${past ? 'disabled' : ''}>
+        <span class="box"></span><span class="name">${esc(t.title)}</span>
+        <span class="meta"><b>+${XP[t.difficulty]} XP</b>+1 ${SHORT[t.attr]}</span></button></li>`).join('')}</ul>
+      ${state.tasks.length ? '' : '<p class="muted">Nu ai sarcini. Adaugă din Setări.</p>'}
+      <div class="mission-foot"><span>Progres <b>${done.filter((d) => state.tasks.some((t) => t.id === d)).length}/${state.tasks.length}</b></span><span>Câștigat azi <b>${earned} XP</b></span></div>
+      ${complete ? '<div class="clear">MISIUNE ÎNDEPLINITĂ</div>' : ''}
+      ${state.settings.hardMode && !complete && !past ? `<div class="warn"><b>AVERTISMENT</b> · Dacă misiunea nu e îndeplinită până la miezul nopții: −${HARD_MODE_PENALTY} XP și seria se pierde${state.freezes ? ' (ai o înghețare care te protejează)' : ''}.</div>` : ''}
+    </section>
+    <section class="panel quote"><div class="cat">Mesaj · ${q.cat}</div><p>${q.text}</p></section>`;
+  if (viewDate === today && !greeted) { typeText(view.querySelector('#msg'), complete ? 'Misiunea de azi e îndeplinită. Odihnește-te.' : 'Misiunea zilnică a sosit.'); play('open'); greeted = true; }
   view.querySelector('#prev').onclick = () => { viewDate = addDays(viewDate, -1); render(); };
   view.querySelector('#next').onclick = () => { viewDate = addDays(viewDate, 1); render(); };
-  view.querySelector('#extend')?.addEventListener('click', () => { state.programLength += 66; save(); toast('Program prelungit'); render(); });
+  view.querySelector('#extend')?.addEventListener('click', () => { state.programLength += 66; save(); toast('Program prelungit cu 66 de zile'); render(); });
   view.querySelectorAll('.task[data-id]').forEach((b) => b.onclick = () => toggle(b.dataset.id));
 }
 
@@ -195,13 +237,14 @@ function renderJournal() {
   const entry = state.days[today]?.journal ?? '';
   const older = Object.entries(state.days).filter(([d, v]) => d !== today && v.journal).sort((a, b) => b[0].localeCompare(a[0]));
   view.innerHTML = `
-    <h1>Jurnal</h1>
-    <p class="muted">Ziua ${dayIndex(state, today)}. Ce a mers bine? Ce faci mai bine mâine?</p>
-    <label for="j" class="muted" hidden>Intrarea de azi</label>
-    <textarea id="j" placeholder="Scrie liber...">${esc(entry)}</textarea>
-    <div class="actions"><button class="btn" id="save">Salvează</button></div>
+    <section class="panel open">
+      <div class="ptitle">Jurnal · Ziua ${dayIndex(state, today)}</div>
+      <p class="sys">Ce a mers bine? Ce faci mai bine mâine?</p>
+      <textarea id="j" aria-label="Intrarea de azi" placeholder="Scrie liber...">${esc(entry)}</textarea>
+      <div class="actions"><button class="btn" id="save">Salvează</button></div>
+    </section>
     ${older.length ? '<h2>Zilele trecute</h2>' : ''}
-    <div class="entries">${older.map(([d, v]) => `<div class="entry"><div class="d">Ziua ${dayIndex(state, d)}, ${niceDate(d)}</div><p>${esc(v.journal)}</p></div>`).join('')}</div>`;
+    <div class="entries">${older.map(([d, v]) => `<div class="panel entry"><div class="d">ZIUA ${dayIndex(state, d)} · ${niceDate(d)}</div><p>${esc(v.journal)}</p></div>`).join('')}</div>`;
   view.querySelector('#save').onclick = () => {
     refreshDay();
     const today = todayStr();
@@ -220,6 +263,8 @@ function renderJournal() {
 function renderProgress() {
   const today = todayStr();
   const li = levelInfo(state.xp);
+  const pts = attrPoints(state);
+  const maxPts = Math.max(10, ...Object.values(pts));
   const total = Math.max(state.programLength, dayIndex(state, today));
   const cells = [];
   for (let i = 0; i < total; i++) {
@@ -233,48 +278,64 @@ function renderProgress() {
   }
   const completeDays = Object.keys(state.days).filter((d) => isDayComplete(state, d)).length;
   view.innerHTML = `
-    <h1>Progres</h1>
-    <h2>Nivel ${li.level}</h2>
-    <div class="bar" role="progressbar" aria-valuenow="${li.intoLevel}" aria-valuemax="${li.needed}"><i style="width:${(li.intoLevel / li.needed) * 100}%"></i></div>
-    <div class="muted">${li.intoLevel} / ${li.needed} XP până la nivelul ${li.level + 1}</div>
-    <h2>Statistici</h2>
-    <div class="stats">
-      <div class="stat"><b>${liveStreak()}</b><span>Seria curentă</span></div>
-      <div class="stat"><b>${Math.max(state.bestStreak, liveStreak())}</b><span>Cea mai lungă serie</span></div>
-      <div class="stat"><b>${state.xp}</b><span>XP total</span></div>
-      <div class="stat"><b>${state.freezes}</b><span>Înghețări disponibile</span></div>
-      <div class="stat"><b>${completeDays}</b><span>Zile complete</span></div>
-      <div class="stat"><b>${Math.min(dayIndex(state, today), state.programLength)}/${state.programLength}</b><span>Zile din program</span></div>
-    </div>
-    <h2>Cele ${state.programLength} de zile</h2>
-    <div class="grid66">${cells.join('')}</div>
-    <div class="legend"><span><i style="background:var(--dawn)"></i>Completă</span><span><i style="background:var(--medium)"></i>Salvată cu înghețare</span><span><i style="background:#2a1416"></i>Ratată</span></div>
-    <p class="muted">Câștigi o înghețare la fiecare 7 zile la rând. Ea îți salvează seria automat dacă ratezi o zi.</p>`;
+    <section class="panel open">
+      <div class="ptitle">Statut</div>
+      ${statusBar()}
+      <div class="stats">
+        <div class="stat"><b>${liveStreak()}</b><span>SERIA CURENTĂ</span></div>
+        <div class="stat"><b>${Math.max(state.bestStreak, liveStreak())}</b><span>CEA MAI LUNGĂ SERIE</span></div>
+        <div class="stat"><b>${state.xp}</b><span>XP TOTAL</span></div>
+        <div class="stat"><b>${state.freezes}</b><span>ÎNGHEȚĂRI</span></div>
+        <div class="stat"><b>${completeDays}</b><span>MISIUNI ÎNDEPLINITE</span></div>
+        <div class="stat"><b>${Math.min(dayIndex(state, today), state.programLength)}/${state.programLength}</b><span>ZILE DIN PROGRAM</span></div>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="ptitle">Atribute</div>
+      <div class="attrs">${Object.entries(ATTRS).map(([k, n]) => `<div class="attr"><span class="n">${n}</span>
+        <span class="bar"><i style="width:${(pts[k] / maxPts) * 100}%"></i></span><span class="v">${10 + pts[k]}</span></div>`).join('')}</div>
+      <p class="muted" style="margin-bottom:0">Fiecare sarcină bifată crește atributul ei cu 1.</p>
+    </section>
+    <section class="panel">
+      <div class="ptitle">Cele ${state.programLength} de zile</div>
+      <div class="grid66">${cells.join('')}</div>
+      <div class="legend"><span><i style="background:var(--cyan)"></i>Îndeplinită</span><span><i style="background:rgba(181,236,255,.4)"></i>Salvată cu înghețare</span><span><i style="background:rgba(255,93,108,.4)"></i>Ratată</span></div>
+      <p class="muted" style="margin-bottom:0">Câștigi o înghețare la fiecare 7 zile la rând. Ea îți salvează seria automat dacă ratezi o zi.</p>
+    </section>`;
 }
 
 function renderSettings() {
   view.innerHTML = `
-    <h1>Setări</h1>
-    <label class="setting"><span>Mod greu<small>O zi ratată fără înghețare: −50 XP și seria de la zero.</small></span>
-      <input type="checkbox" class="switch" id="hard" ${state.settings.hardMode ? 'checked' : ''}></label>
-    <label class="setting"><span>Sunete</span><input type="checkbox" class="switch" id="snd" ${state.settings.sound ? 'checked' : ''}></label>
-    <h2>Sarcinile zilnice</h2>
-    <div id="tl">${state.tasks.map((t, i) => `<div class="edit-task" data-i="${i}">
-      <input value="${esc(t.title)}" aria-label="Nume sarcină" data-f="title">
-      <select data-f="difficulty" aria-label="Dificultate">${Object.entries(DIFF).map(([k, l]) => `<option value="${k}" ${k === t.difficulty ? 'selected' : ''}>${l}</option>`).join('')}</select>
-      <button class="icon-btn" data-a="up" aria-label="Mută sus" ${i === 0 ? 'disabled' : ''}>↑</button>
-      <button class="icon-btn" data-a="down" aria-label="Mută jos" ${i === state.tasks.length - 1 ? 'disabled' : ''}>↓</button>
-      <button class="icon-btn" data-a="del" aria-label="Șterge">✕</button></div>`).join('')}</div>
-    <div class="actions"><button class="btn ghost small" id="add">Adaugă sarcină</button></div>
-    <p class="muted">Schimbările nu afectează zilele trecute.</p>
-    <h2>Backup</h2>
-    <p class="muted">Datele stau doar pe acest telefon. Exportă un fișier din când în când.</p>
-    <div class="actions">
-      <button class="btn ghost small" id="exp">Exportă datele</button>
-      <label class="btn ghost small">Importă datele<input type="file" id="imp" accept="application/json,.json" hidden></label>
-    </div>
-    <h2>Program</h2>
-    <div class="actions"><button class="btn danger small" id="reset">Începe de la zero</button></div>`;
+    <section class="panel">
+      <div class="ptitle">Setări</div>
+      <label class="setting"><span>Mod greu<small>Misiune ratată fără înghețare: −${HARD_MODE_PENALTY} XP și seria de la zero.</small></span>
+        <input type="checkbox" class="switch" id="hard" ${state.settings.hardMode ? 'checked' : ''}></label>
+      <label class="setting" style="border:0"><span>Sunete și vibrații</span><input type="checkbox" class="switch" id="snd" ${state.settings.sound ? 'checked' : ''}></label>
+    </section>
+    <section class="panel">
+      <div class="ptitle">Sarcini</div>
+      <div id="tl">${state.tasks.map((t, i) => `<div class="edit-task" data-i="${i}">
+        <input value="${esc(t.title)}" aria-label="Nume sarcină" data-f="title">
+        <select data-f="difficulty" aria-label="Dificultate">${Object.entries(DIFF).map(([k, l]) => `<option value="${k}" ${k === t.difficulty ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        <select data-f="attr" aria-label="Atribut">${Object.entries(ATTRS).map(([k, l]) => `<option value="${k}" ${k === t.attr ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        <button class="icon-btn" data-a="up" aria-label="Mută sus" ${i === 0 ? 'disabled' : ''}>↑</button>
+        <button class="icon-btn" data-a="down" aria-label="Mută jos" ${i === state.tasks.length - 1 ? 'disabled' : ''}>↓</button>
+        <button class="icon-btn" data-a="del" aria-label="Șterge">✕</button></div>`).join('')}</div>
+      <div class="actions"><button class="btn ghost small" id="add">Adaugă sarcină</button></div>
+      <p class="muted" style="margin-bottom:0">Schimbările nu afectează zilele trecute.</p>
+    </section>
+    <section class="panel">
+      <div class="ptitle">Backup</div>
+      <p class="muted" style="margin-top:0">Datele stau doar pe acest telefon. Exportă un fișier din când în când.</p>
+      <div class="actions" style="margin-top:0">
+        <button class="btn ghost small" id="exp">Exportă</button>
+        <label class="btn ghost small">Importă<input type="file" id="imp" accept="application/json,.json" hidden></label>
+      </div>
+    </section>
+    <section class="panel">
+      <div class="ptitle">Program</div>
+      <button class="btn danger small" id="reset">Începe de la zero</button>
+    </section>`;
 
   const $ = (s) => view.querySelector(s);
   $('#hard').onchange = (e) => { state.settings.hardMode = e.target.checked; save(); };
@@ -294,7 +355,7 @@ function renderSettings() {
     if (a === 'down') [t[i + 1], t[i]] = [t[i], t[i + 1]];
     save(); renderSettings();
   });
-  $('#add').onclick = () => { state.tasks.push({ id: newId(), title: 'Sarcină nouă', difficulty: 'easy' }); save(); renderSettings(); view.querySelector('#tl .edit-task:last-child input').select(); };
+  $('#add').onclick = () => { state.tasks.push({ id: newId(), title: 'Sarcină nouă', difficulty: 'easy', attr: 'dis' }); save(); renderSettings(); view.querySelector('#tl .edit-task:last-child input').select(); };
   $('#exp').onclick = () => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' }));
@@ -307,13 +368,13 @@ function renderSettings() {
     try {
       const s = processDays(importState(await f.text()), todayStr());
       if (!confirm('Înlocuiești datele de pe acest telefon cu cele din fișier?')) return;
-      state = s; save(); setEnabled(state.settings.sound); refreshDay(); toast('Date importate'); renderSettings();
+      state = s; save(); setEnabled(state.settings.sound); toast('Date importate'); renderSettings();
     } catch { toast('Fișierul nu e un backup Life Reset valid. Nimic nu s-a schimbat.'); }
     e.target.value = '';
   };
   $('#reset').onclick = () => {
     if (!confirm('Ștergi tot progresul și începi de la ziua 1? Nu se poate anula.')) return;
-    localStorage.removeItem(KEY); state = null; renderOnboarding();
+    localStorage.removeItem(KEY); state = null; greeted = false; renderOnboarding();
   };
 }
 
@@ -328,29 +389,31 @@ function render() {
 
 function go(t) {
   if (tab === 'tools' && t !== 'tools') leaveTools();
+  const changed = tab !== t;
   tab = t;
   if (t === 'today') viewDate = todayStr();
   render();
+  if (changed) { view.querySelector('.panel')?.classList.add('open'); play('open'); }
   window.scrollTo(0, 0);
 }
 
-// Orice apăsare: se „afundă” vizual, face clic și vibrează scurt.
+// Orice apăsare: se „afundă” vizual, face un bip și vibrează scurt.
 const PRESSABLE = 'button, .btn, .choice, .switch, select';
 document.addEventListener('pointerdown', (e) => {
   const b = e.target.closest(PRESSABLE);
   if (!b || b.disabled) return;
   b.classList.add('pressed');
-  if (!b.matches('.task')) play('tap'); // sarcinile au sunetul lor
+  if (!b.matches('.task, nav#tabs button')) play('tap'); // sarcinile și taburile au sunetul lor
 });
 const release = () => document.querySelectorAll('.pressed').forEach((b) => b.classList.remove('pressed'));
 ['pointerup', 'pointercancel', 'pointerleave', 'scroll'].forEach((ev) => document.addEventListener(ev, release, true));
 
 const ICONS = {
-  today: '<circle cx="12" cy="14" r="5"/><path d="M2 20h20M12 3v3M4.2 7.2l2 2M19.8 7.2l-2 2"/>',
+  today: '<path d="M12 2l3 6 6 1-4.5 4.5 1 6.5L12 17l-5.5 3 1-6.5L3 9l6-1z"/>',
   journal: '<path d="M5 3h12l2 2v16H5zM9 8h6M9 12h6M9 16h4"/>',
   tools: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>',
-  progress: '<path d="M3 21h18M6 17v-5M11 17V8M16 17v-8M21 17V4"/>',
-  settings: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><rect x="14" y="4" width="4" height="4"/><rect x="8" y="10" width="4" height="4"/><rect x="16" y="16" width="4" height="4"/>',
+  progress: '<path d="M12 3l8 4.5v9L12 21l-8-4.5v-9z"/><path d="M12 8l4 2.3v4.4L12 17l-4-2.3v-4.4z"/>',
+  settings: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><rect x="14" y="4" width="4" height="4"/><rect x="8" y="10" width="4" height="4"/><rect x="16" y="16" width="4" height="4"/>',
 };
 tabs.querySelectorAll('button').forEach((b) => b.insertAdjacentHTML('afterbegin',
   `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true">${ICONS[b.dataset.tab]}</svg>`));
