@@ -20,8 +20,10 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const niceDate = (d) => { const [, m, day] = d.split('-'); return `${+day} ${MONTHS[+m - 1]}`; };
 
 function load() {
-  try { const raw = localStorage.getItem(KEY); return raw ? importState(raw) : null; }
-  catch { return null; }
+  const raw = localStorage.getItem(KEY);
+  if (!raw) return null;
+  try { return processDays(importState(raw), todayStr()); }
+  catch { localStorage.setItem(KEY + '.corupt', raw); return null; } // păstrăm datele stricate, nu le suprascriem
 }
 function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
 
@@ -68,15 +70,17 @@ function quoteFor(date) {
   return { cat, text: list[Math.floor(i / CATEGORIES.length) % list.length] };
 }
 
-function toggle(id) {
+function toggle(id, date = viewDate) {
+  refreshDay();
+  if (date < todayStr()) return render(); // ziua s-a închis între timp (miezul nopții)
   const before = levelInfo(state.xp).level;
-  const wasComplete = isDayComplete(state, viewDate);
-  const wasDone = state.days[viewDate]?.done.includes(id);
-  state = toggleTask(state, viewDate, id);
+  const wasComplete = isDayComplete(state, date);
+  const wasDone = state.days[date]?.done.includes(id);
+  state = toggleTask(state, date, id);
   save();
-  const nowComplete = isDayComplete(state, viewDate);
+  const nowComplete = isDayComplete(state, date);
   const after = levelInfo(state.xp).level;
-  if (nowComplete && !wasComplete) { play('complete'); confetti(); toast(`Ziua ${dayIndex(state, viewDate)} e completă!`); }
+  if (nowComplete && !wasComplete) { play('complete'); confetti(); toast(`Ziua ${dayIndex(state, date)} e completă!`); }
   else if (after > before) { play('level'); toast(`Nivel nou: ${after}`); }
   else play(wasDone ? 'uncheck' : 'check');
   render();
@@ -164,14 +168,14 @@ function renderJournal() {
     ${older.length ? '<h2>Zilele trecute</h2>' : ''}
     <div class="entries">${older.map(([d, v]) => `<div class="entry"><div class="d">Ziua ${dayIndex(state, d)}, ${niceDate(d)}</div><p>${esc(v.journal)}</p></div>`).join('')}</div>`;
   view.querySelector('#save').onclick = () => {
+    refreshDay();
+    const today = todayStr();
     const text = view.querySelector('#j').value.trim();
     state.days[today] ??= { done: [] };
     state.days[today].journal = text;
     // Salvarea jurnalului bifează sarcina de jurnal, dacă există.
     const jt = state.tasks.find((t) => /jurnal/i.test(t.title));
-    const prev = viewDate; viewDate = today;
-    if (text && jt && !state.days[today].done.includes(jt.id)) { toggle(jt.id); viewDate = prev; toast('Salvat. Sarcina de jurnal e bifată.'); return; }
-    viewDate = prev;
+    if (text && jt && !state.days[today].done.includes(jt.id)) { toggle(jt.id, today); toast('Salvat. Sarcina de jurnal e bifată.'); return; }
     save();
     play('check');
     toast('Salvat');
@@ -266,7 +270,7 @@ function renderSettings() {
   $('#imp').onchange = async (e) => {
     const f = e.target.files[0]; if (!f) return;
     try {
-      const s = importState(await f.text());
+      const s = processDays(importState(await f.text()), todayStr());
       if (!confirm('Înlocuiești datele de pe acest telefon cu cele din fișier?')) return;
       state = s; save(); setEnabled(state.settings.sound); refreshDay(); toast('Date importate'); renderSettings();
     } catch { toast('Fișierul nu e un backup Life Reset valid. Nimic nu s-a schimbat.'); }
@@ -307,7 +311,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 state = load();
-if (state) { setEnabled(state.settings.sound); refreshDay(); }
+if (state) { setEnabled(state.settings.sound); save(); }
 render();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

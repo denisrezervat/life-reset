@@ -113,3 +113,29 @@ test('suggestTasks returns 4-6 tasks with valid difficulty', () => {
   assert.ok(t.length >= 4 && t.length <= 6);
   for (const x of t) assert.ok(['easy', 'medium', 'hard'].includes(x.difficulty) && x.id && x.title);
 });
+
+test('review: import rejects missing lastProcessed, bad dates, bad tasks', () => {
+  const s = newState(D0, T);
+  const bad = (patch) => JSON.stringify({ ...s, ...patch });
+  assert.throws(() => importState(bad({ lastProcessed: undefined })));
+  assert.throws(() => importState(bad({ startDate: 'ieri' })));
+  assert.throws(() => importState(bad({ tasks: [{ id: 'x', title: 'X', difficulty: '<b>' }] })));
+  assert.throws(() => importState(bad({ programLength: '66"><script>' })));
+  assert.throws(() => importState(bad({ streak: null })));
+});
+
+test('review: editing tasks does not rewrite closed days', () => {
+  let s = newState(D0, T);
+  s = completeDay(s, D0);
+  s = processDays(s, addDays(D0, 1));
+  s = { ...s, tasks: [...s.tasks, { id: 'd', title: 'D', difficulty: 'easy' }] };
+  assert.ok(isDayComplete(s, D0));
+});
+
+test('review: xp removed on uncheck equals xp awarded, even if difficulty changed', () => {
+  let s = newState(D0, T);
+  s = toggleTask(s, D0, 'c'); // +30
+  s.tasks.find(t => t.id === 'c').difficulty = 'easy';
+  s = toggleTask(s, D0, 'c');
+  assert.equal(s.xp, 0);
+});

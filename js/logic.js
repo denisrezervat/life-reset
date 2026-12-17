@@ -41,18 +41,23 @@ export function toggleTask(s, date, taskId) {
   const task = s.tasks.find((t) => t.id === taskId);
   if (!task) return s;
   const day = (s.days[date] ??= { done: [] });
+  const awarded = (day.xp ??= {});
   const i = day.done.indexOf(taskId);
   if (i >= 0) {
     day.done.splice(i, 1);
-    s.xp = Math.max(0, s.xp - XP[task.difficulty]);
+    s.xp = Math.max(0, s.xp - (awarded[taskId] ?? XP[task.difficulty]));
+    delete awarded[taskId];
   } else {
     day.done.push(taskId);
-    s.xp += XP[task.difficulty];
+    awarded[taskId] = XP[task.difficulty];
+    s.xp += awarded[taskId];
   }
   return s;
 }
 
 export function isDayComplete(s, date) {
+  // Zilele închise păstrează rezultatul de atunci, chiar dacă sarcinile se schimbă.
+  if (date <= s.lastProcessed && typeof s.days[date]?.complete === 'boolean') return s.days[date].complete;
   const done = s.days[date]?.done ?? [];
   return s.tasks.length > 0 && s.tasks.every((t) => done.includes(t.id));
 }
@@ -61,13 +66,15 @@ export function isDayComplete(s, date) {
 export function processDays(s, today) {
   s = clone(s);
   for (let d = addDays(s.lastProcessed, 1); d < today; d = addDays(d, 1)) {
-    if (d < s.startDate) continue;
-    if (isDayComplete(s, d)) {
+    if (d < s.startDate) { s.lastProcessed = d; continue; }
+    const complete = isDayComplete(s, d);
+    (s.days[d] ??= { done: [] }).complete = complete;
+    if (complete) {
       s.streak += 1;
       if (s.streak % 7 === 0) s.freezes += 1;
     } else if (s.freezes > 0) {
       s.freezes -= 1;
-      (s.days[d] ??= { done: [] }).frozen = true;
+      s.days[d].frozen = true;
     } else {
       s.streak = 0;
       if (s.settings.hardMode) s.xp = Math.max(0, s.xp - HARD_MODE_PENALTY);
@@ -101,10 +108,19 @@ export function suggestTasks(a) {
   return t;
 }
 
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const nat = (n) => Number.isInteger(n) && n >= 0;
+
 export function importState(json) {
   const s = JSON.parse(json);
-  const ok = s && typeof s === 'object' && typeof s.startDate === 'string' && Array.isArray(s.tasks)
-    && s.days && typeof s.days === 'object' && Number.isFinite(s.xp) && s.settings;
+  const ok = s && typeof s === 'object'
+    && DATE.test(s.startDate) && DATE.test(s.lastProcessed)
+    && Array.isArray(s.tasks) && s.tasks.every((t) => t && typeof t.id === 'string' && /^[\w-]+$/.test(t.id)
+      && typeof t.title === 'string' && Object.hasOwn(XP, t.difficulty))
+    && s.days && typeof s.days === 'object'
+    && Object.entries(s.days).every(([d, v]) => DATE.test(d) && v && Array.isArray(v.done))
+    && [s.xp, s.streak, s.bestStreak, s.freezes].every(nat) && Number.isInteger(s.programLength) && s.programLength > 0
+    && s.settings && typeof s.settings === 'object';
   if (!ok) throw new Error('Fișier de backup invalid');
   return s;
 }
