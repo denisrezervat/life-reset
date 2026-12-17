@@ -5,6 +5,7 @@ import {
 import { QUOTES, CATEGORIES, QUESTIONS } from './content.js';
 import { play, setEnabled } from './sounds.js';
 import { renderTools, leaveTools } from './tools.js';
+import { workoutFor, autoDifficulty, completeWorkout, workoutStats, WORKOUT_XP, REST_SECONDS } from './workout.js';
 
 const KEY = 'lifereset.v1';
 const view = document.getElementById('view');
@@ -224,12 +225,127 @@ function renderToday() {
       ${complete ? '<div class="clear">MISIUNE ÎNDEPLINITĂ</div>' : ''}
       ${state.settings.hardMode && !complete && !past ? `<div class="warn"><b>AVERTISMENT</b> · Dacă misiunea nu e îndeplinită până la miezul nopții: −${HARD_MODE_PENALTY} XP și seria se pierde${state.freezes ? ' (ai o înghețare care te protejează)' : ''}.</div>` : ''}
     </section>
+    ${viewDate === today ? workoutPanel() : ''}
     <section class="panel quote"><div class="cat">Mesaj · ${q.cat}</div><p>${q.text}</p></section>`;
   if (viewDate === today && !greeted) { typeText(view.querySelector('#msg'), complete ? 'Misiunea de azi e îndeplinită. Odihnește-te.' : 'Misiunea zilnică a sosit.'); play('open'); greeted = true; }
   view.querySelector('#prev').onclick = () => { viewDate = addDays(viewDate, -1); render(); };
   view.querySelector('#next').onclick = () => { viewDate = addDays(viewDate, 1); render(); };
   view.querySelector('#extend')?.addEventListener('click', () => { state.programLength += 66; save(); toast('Program prelungit cu 66 de zile'); render(); });
   view.querySelectorAll('.task[data-id]').forEach((b) => b.onclick = () => toggle(b.dataset.id));
+  view.querySelector('#wstart')?.addEventListener('click', startWorkout);
+}
+
+// ---------- Antrenament ----------
+
+const DIFF_WK = { easy: 'Ușor', normal: 'Normal', hard: 'Greu' };
+const todaysPlan = () => {
+  const lv = levelInfo(state.xp).level, d = state.settings.workoutDiff ?? 'auto';
+  return workoutFor(todayStr(), lv, d === 'auto' ? autoDifficulty(lv) : d);
+};
+const amountText = (it) => it.type === 'time' ? `${it.amount} s` : `× ${it.amount}`;
+let wk = null;
+
+function workoutPanel() {
+  const plan = todaysPlan(), done = state.workouts?.[todayStr()];
+  return `<section class="panel">
+    <div class="ptitle">Antrenament zilnic</div>
+    <ul class="tasks">${plan.items.map((it) => `<li><div class="task medium ${done ? 'done' : ''}"><span class="box"></span><span class="name">${it.name}</span><span class="meta"><b>${amountText(it)}</b>${plan.rounds} runde</span></div></li>`).join('')}</ul>
+    <div class="mission-foot"><span>Dificultate <b>${DIFF_WK[plan.difficulty]}</b> · ~15 min</span><span>Recompensă <b>+${WORKOUT_XP} XP</b></span></div>
+    ${done ? '<div class="clear">ANTRENAMENT ÎNCHEIAT</div>' : '<div class="actions"><button class="btn" id="wstart" style="width:100%">Începe antrenamentul</button></div>'}
+  </section>`;
+}
+
+function startWorkout() {
+  wk = { plan: todaysPlan(), round: 1, idx: 0, phase: 'work', left: 0, running: false, started: Date.now(), timer: null };
+  tab = 'workout';
+  tabs.hidden = true;
+  play('open');
+  renderWorkout(true);
+}
+
+function stopTimer() { clearInterval(wk?.timer); if (wk) { wk.timer = null; wk.running = false; } }
+
+function countdown(seconds, onEnd) {
+  stopTimer();
+  wk.left = seconds; wk.running = true;
+  wk.timer = setInterval(() => {
+    wk.left--;
+    if (wk.left <= 3 && wk.left > 0) play('tick');
+    if (wk.left <= 0) { stopTimer(); play('bell'); onEnd(); return; }
+    const t = view.querySelector('#wtime'); if (t) t.textContent = wk.left;
+  }, 1000);
+}
+
+function nextStep() {
+  stopTimer();
+  const { plan } = wk;
+  const last = wk.round === plan.rounds && wk.idx === plan.items.length - 1;
+  if (last) return finishWorkout();
+  wk.phase = 'rest';
+  renderWorkout(true);
+  countdown(REST_SECONDS, advance);
+}
+
+function advance() {
+  stopTimer();
+  if (++wk.idx >= wk.plan.items.length) { wk.idx = 0; wk.round++; }
+  wk.phase = 'work';
+  renderWorkout(true);
+}
+
+function finishWorkout() {
+  const minutes = Math.max(1, Math.round((Date.now() - wk.started) / 60000));
+  const before = levelInfo(state.xp).level;
+  refreshDay();
+  state = completeWorkout(state, todayStr(), minutes);
+  save();
+  wk.phase = 'done'; wk.minutes = minutes;
+  renderWorkout(true);
+  const sport = state.tasks.find((t) => /sport|antrenament/i.test(t.title));
+  const after = levelInfo(state.xp).level;
+  if (sport && !state.days[todayStr()]?.done.includes(sport.id)) { tab = 'today'; toggle(sport.id, todayStr()); tab = 'workout'; tabs.hidden = true; renderWorkout(); }
+  else if (after > before) { play('level'); flash(); systemPopup('Nivel crescut', `NIVEL ${after}`, 'Antrenamentul a dat roade.'); }
+  else { play('complete'); confetti(); flash(); }
+}
+
+function renderWorkout(anim = false) {
+  const { plan, phase } = wk;
+  const it = plan.items[wk.idx];
+  const head = `<div class="dayhead"><button class="icon-btn" id="wquit" aria-label="Ieși din antrenament">✕</button>
+    <div class="center"><div class="sub">RUNDA ${Math.min(wk.round, plan.rounds)}/${plan.rounds} · EXERCIȚIUL ${wk.idx + 1}/${plan.items.length}</div></div><span style="width:44px"></span></div>`;
+  let body;
+  if (phase === 'work') {
+    body = `<section class="panel tool ${anim ? 'open' : ''}">
+      <div class="ptitle">${it.name}</div>
+      <div class="time" id="wtime">${it.type === 'time' ? (wk.running ? wk.left : it.amount) : amountText(it)}</div>
+      <p class="muted">${it.desc}</p>
+      <div class="row">${it.type === 'time' && !wk.running ? '<button class="btn" id="wgo">Start</button>' : ''}<button class="btn ${it.type === 'time' && !wk.running ? 'ghost' : ''}" id="wdone">Gata</button></div>
+    </section>`;
+  } else if (phase === 'rest') {
+    const nx = wk.idx + 1 < plan.items.length ? plan.items[wk.idx + 1] : plan.items[0];
+    body = `<section class="panel tool ${anim ? 'open' : ''}">
+      <div class="ptitle">Pauză</div>
+      <div class="time" id="wtime">${wk.left || REST_SECONDS}</div>
+      <p class="sys">Urmează: ${nx.name} ${amountText(nx)}</p>
+      <div class="row"><button class="btn ghost" id="wskip">Sari peste</button></div>
+    </section>`;
+  } else {
+    const st = workoutStats(state);
+    body = `<section class="panel tool ${anim ? 'open' : ''}">
+      <div class="ptitle">Antrenament încheiat</div>
+      <div class="time">+${WORKOUT_XP} XP</div>
+      <p class="sys">Forță +2 · Vitalitate +1 · ${wk.minutes} min</p>
+      <p class="muted">Total: ${st.count} antrenamente, ${st.minutes} minute.</p>
+      <div class="row"><button class="btn" id="wback">Înapoi</button></div>
+    </section>`;
+  }
+  view.innerHTML = (phase === 'done' ? '' : head) + body;
+  const on = (id, fn) => view.querySelector(id)?.addEventListener('click', fn);
+  on('#wgo', () => { countdown(it.amount, nextStep); renderWorkout(); });
+  on('#wdone', () => { play('check'); nextStep(); });
+  on('#wskip', advance);
+  on('#wback', () => { wk = null; go('today'); });
+  on('#wquit', () => { if (!confirm('Ieși din antrenament? Progresul lui se pierde.')) return; stopTimer(); wk = null; go('today'); });
 }
 
 function renderJournal() {
@@ -288,6 +404,8 @@ function renderProgress() {
         <div class="stat"><b>${state.freezes}</b><span>ÎNGHEȚĂRI</span></div>
         <div class="stat"><b>${completeDays}</b><span>MISIUNI ÎNDEPLINITE</span></div>
         <div class="stat"><b>${Math.min(dayIndex(state, today), state.programLength)}/${state.programLength}</b><span>ZILE DIN PROGRAM</span></div>
+        <div class="stat"><b>${workoutStats(state).count}</b><span>ANTRENAMENTE</span></div>
+        <div class="stat"><b>${workoutStats(state).minutes}</b><span>MINUTE DE ANTRENAMENT</span></div>
       </div>
     </section>
     <section class="panel">
@@ -310,6 +428,8 @@ function renderSettings() {
       <div class="ptitle">Setări</div>
       <label class="setting"><span>Mod greu<small>Misiune ratată fără înghețare: −${HARD_MODE_PENALTY} XP și seria de la zero.</small></span>
         <input type="checkbox" class="switch" id="hard" ${state.settings.hardMode ? 'checked' : ''}></label>
+      <label class="setting"><span>Dificultate antrenament<small>Automat: crește cu rangul tău.</small></span>
+        <select id="wdiff" style="background:rgba(4,14,28,.9);border:1px solid var(--cyan-dim);padding:8px">${Object.entries({ auto: 'Automat', ...DIFF_WK }).map(([k, l]) => `<option value="${k}" ${k === (state.settings.workoutDiff ?? 'auto') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="setting" style="border:0"><span>Sunete și vibrații</span><input type="checkbox" class="switch" id="snd" ${state.settings.sound ? 'checked' : ''}></label>
     </section>
     <section class="panel">
@@ -338,6 +458,7 @@ function renderSettings() {
     </section>`;
 
   const $ = (s) => view.querySelector(s);
+  $('#wdiff').onchange = (e) => { state.settings.workoutDiff = e.target.value; save(); };
   $('#hard').onchange = (e) => { state.settings.hardMode = e.target.checked; save(); };
   $('#snd').onchange = (e) => { state.settings.sound = e.target.checked; setEnabled(e.target.checked); save(); play('check'); };
   $('#tl').addEventListener('change', (e) => {
@@ -384,11 +505,13 @@ function render() {
   if (!state) return renderOnboarding();
   tabs.hidden = false;
   tabs.querySelectorAll('button').forEach((b) => (b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
+  if (tab === 'workout') { tabs.hidden = true; return wk ? renderWorkout() : go('today'); }
   ({ today: renderToday, journal: renderJournal, tools: () => renderTools(view), progress: renderProgress, settings: renderSettings })[tab]();
 }
 
 function go(t) {
   if (tab === 'tools' && t !== 'tools') leaveTools();
+  if (t !== 'workout') tabs.hidden = false;
   const changed = tab !== t;
   tab = t;
   if (t === 'today') viewDate = todayStr();

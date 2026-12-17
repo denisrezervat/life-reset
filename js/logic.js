@@ -132,7 +132,8 @@ export function importState(json) {
     && s.days && typeof s.days === 'object'
     && Object.entries(s.days).every(([d, v]) => DATE.test(d) && v && Array.isArray(v.done))
     && [s.xp, s.streak, s.bestStreak, s.freezes].every(nat) && Number.isInteger(s.programLength) && s.programLength > 0
-    && s.settings && typeof s.settings === 'object';
+    && s.settings && typeof s.settings === 'object'
+    && (s.workouts === undefined || (typeof s.workouts === 'object' && Object.entries(s.workouts).every(([d, w]) => DATE.test(d) && nat(w?.minutes))));
   if (!ok) throw new Error('Fișier de backup invalid');
   for (const t of s.tasks) t.attr ??= 'dis'; // date din v1, fără atribute
   return s;
