@@ -35,6 +35,35 @@ function toast(msg) {
   toast.t = setTimeout(() => t.classList.remove('show'), 2400);
 }
 
+// Efecte de joc: +XP care urcă, scântei, ecran de nivel nou, tremur.
+function burstAt(el, text, color) {
+  if (!el) return;
+  const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+  const t = document.createElement('div');
+  t.className = 'fx xp'; t.textContent = text; t.style.left = x + 'px'; t.style.top = (y - 20) + 'px';
+  document.body.append(t);
+  for (let i = 0; i < 10; i++) {
+    const p = document.createElement('div'), a = (i / 10) * Math.PI * 2, d = 26 + Math.random() * 18;
+    p.className = 'fx spark'; p.style.left = x + 'px'; p.style.top = y + 'px'; p.style.background = color;
+    p.style.setProperty('--x', Math.cos(a) * d + 'px'); p.style.setProperty('--y', Math.sin(a) * d + 'px');
+    document.body.append(p);
+    setTimeout(() => p.remove(), 600);
+  }
+  setTimeout(() => t.remove(), 1000);
+}
+
+function levelUp(n) {
+  const o = document.createElement('div');
+  o.className = 'levelup';
+  o.innerHTML = `<div><b>NIVEL ${n}</b><span>Ai urcat de nivel</span></div>`;
+  document.body.append(o);
+  setTimeout(() => o.remove(), 1900);
+}
+
+function shake() {
+  view.classList.remove('shake'); void view.offsetWidth; view.classList.add('shake');
+}
+
 function confetti() {
   const box = document.createElement('div');
   box.className = 'confetti';
@@ -80,10 +109,16 @@ function toggle(id, date = viewDate) {
   save();
   const nowComplete = isDayComplete(state, date);
   const after = levelInfo(state.xp).level;
-  if (nowComplete && !wasComplete) { play('complete'); confetti(); toast(`Ziua ${dayIndex(state, date)} e completă!`); }
-  else if (after > before) { play('level'); toast(`Nivel nou: ${after}`); }
-  else play(wasDone ? 'uncheck' : 'check');
+  const task = state.tasks.find((t) => t.id === id);
   render();
+  const el = view.querySelector(`.task[data-id="${id}"]`);
+  if (!wasDone) {
+    el?.classList.add('pop');
+    burstAt(el?.querySelector('.box'), `+${state.days[date].xp[id]} XP`, `var(--${task.difficulty})`);
+  }
+  if (after > before) { play('level'); levelUp(after); if (nowComplete && !wasComplete) confetti(); }
+  else if (nowComplete && !wasComplete) { play('complete'); confetti(); shake(); toast(`Ziua ${dayIndex(state, date)} e completă!`); }
+  else play(wasDone ? 'uncheck' : 'check');
 }
 
 // ---------- Ecrane ----------
@@ -213,7 +248,7 @@ function renderProgress() {
     </div>
     <h2>Cele ${state.programLength} de zile</h2>
     <div class="grid66">${cells.join('')}</div>
-    <div class="legend"><span><i style="background:var(--dawn)"></i>Completă</span><span><i style="background:var(--medium)"></i>Salvată cu înghețare</span><span><i style="background:#3a2530"></i>Ratată</span></div>
+    <div class="legend"><span><i style="background:var(--dawn)"></i>Completă</span><span><i style="background:var(--medium)"></i>Salvată cu înghețare</span><span><i style="background:#2a1416"></i>Ratată</span></div>
     <p class="muted">Câștigi o înghețare la fiecare 7 zile la rând. Ea îți salvează seria automat dacă ratezi o zi.</p>`;
 }
 
@@ -298,6 +333,27 @@ function go(t) {
   render();
   window.scrollTo(0, 0);
 }
+
+// Orice apăsare: se „afundă” vizual, face clic și vibrează scurt.
+const PRESSABLE = 'button, .btn, .choice, .switch, select';
+document.addEventListener('pointerdown', (e) => {
+  const b = e.target.closest(PRESSABLE);
+  if (!b || b.disabled) return;
+  b.classList.add('pressed');
+  if (!b.matches('.task')) play('tap'); // sarcinile au sunetul lor
+});
+const release = () => document.querySelectorAll('.pressed').forEach((b) => b.classList.remove('pressed'));
+['pointerup', 'pointercancel', 'pointerleave', 'scroll'].forEach((ev) => document.addEventListener(ev, release, true));
+
+const ICONS = {
+  today: '<circle cx="12" cy="14" r="5"/><path d="M2 20h20M12 3v3M4.2 7.2l2 2M19.8 7.2l-2 2"/>',
+  journal: '<path d="M5 3h12l2 2v16H5zM9 8h6M9 12h6M9 16h4"/>',
+  tools: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>',
+  progress: '<path d="M3 21h18M6 17v-5M11 17V8M16 17v-8M21 17V4"/>',
+  settings: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><rect x="14" y="4" width="4" height="4"/><rect x="8" y="10" width="4" height="4"/><rect x="16" y="16" width="4" height="4"/>',
+};
+tabs.querySelectorAll('button').forEach((b) => b.insertAdjacentHTML('afterbegin',
+  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" aria-hidden="true">${ICONS[b.dataset.tab]}</svg>`));
 
 tabs.addEventListener('click', (e) => { const t = e.target.closest('button')?.dataset.tab; if (t) go(t); });
 
