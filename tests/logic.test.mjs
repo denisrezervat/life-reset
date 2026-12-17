@@ -1,0 +1,115 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  newState, dayIndex, toggleTask, isDayComplete, processDays,
+  levelInfo, suggestTasks, importState, addDays,
+} from '../js/logic.js';
+
+const T = [
+  { id: 'a', title: 'A', difficulty: 'easy' },
+  { id: 'b', title: 'B', difficulty: 'medium' },
+  { id: 'c', title: 'C', difficulty: 'hard' },
+];
+const D0 = '2026-12-01';
+
+function completeDay(s, date) {
+  for (const t of s.tasks) if (!s.days[date]?.done.includes(t.id)) s = toggleTask(s, date, t.id);
+  return s;
+}
+
+test('toggleTask gives 10/20/30 XP and removes it on uncheck', () => {
+  let s = newState(D0, T);
+  s = toggleTask(s, D0, 'a'); assert.equal(s.xp, 10);
+  s = toggleTask(s, D0, 'b'); assert.equal(s.xp, 30);
+  s = toggleTask(s, D0, 'c'); assert.equal(s.xp, 60);
+  assert.ok(isDayComplete(s, D0));
+  s = toggleTask(s, D0, 'c'); assert.equal(s.xp, 30);
+  assert.ok(!isDayComplete(s, D0));
+});
+
+test('xp never goes negative when unchecking', () => {
+  let s = newState(D0, T);
+  s = toggleTask(s, D0, 'c');
+  s = { ...s, xp: 5 };
+  s = toggleTask(s, D0, 'c');
+  assert.equal(s.xp, 0);
+});
+
+test('levelInfo thresholds', () => {
+  assert.deepEqual(levelInfo(0), { level: 1, intoLevel: 0, needed: 100 });
+  assert.equal(levelInfo(99).level, 1);
+  assert.equal(levelInfo(100).level, 2);
+  assert.deepEqual(levelInfo(150), { level: 2, intoLevel: 50, needed: 200 });
+  assert.equal(levelInfo(300).level, 3);
+});
+
+test('7 complete days → streak 7 and one freeze', () => {
+  let s = newState(D0, T);
+  for (let i = 0; i < 7; i++) s = completeDay(s, addDays(D0, i));
+  s = processDays(s, addDays(D0, 7));
+  assert.equal(s.streak, 7);
+  assert.equal(s.bestStreak, 7);
+  assert.equal(s.freezes, 1);
+});
+
+test('missed day with freeze keeps streak', () => {
+  let s = newState(D0, T);
+  for (let i = 0; i < 7; i++) s = completeDay(s, addDays(D0, i));
+  s = processDays(s, addDays(D0, 8)); // day 8 (index 7) missed
+  assert.equal(s.streak, 7);
+  assert.equal(s.freezes, 0);
+});
+
+test('missed day without freeze in hard mode: xp -50 floored, streak 0', () => {
+  let s = newState(D0, T);
+  s.settings.hardMode = true;
+  s = toggleTask(s, D0, 'c'); // xp 30, day incomplete
+  s = processDays(s, addDays(D0, 1));
+  assert.equal(s.xp, 0);
+  assert.equal(s.streak, 0);
+});
+
+test('missed day without freeze, normal mode: keeps xp, streak 0', () => {
+  let s = newState(D0, T);
+  s = completeDay(s, D0);
+  s = processDays(s, addDays(D0, 2));
+  assert.equal(s.xp, 60);
+  assert.equal(s.streak, 0);
+  assert.equal(s.bestStreak, 1);
+});
+
+test('processDays is idempotent and handles multi-day gaps once', () => {
+  let s = newState(D0, T);
+  s.settings.hardMode = true;
+  s = { ...s, xp: 500 };
+  s = processDays(s, addDays(D0, 4)); // 4 missed days
+  assert.equal(s.xp, 300);
+  const again = processDays(s, addDays(D0, 4));
+  assert.deepEqual(again, s);
+});
+
+test('deleting a task keeps day history', () => {
+  let s = newState(D0, T);
+  s = completeDay(s, D0);
+  s = { ...s, tasks: s.tasks.filter(t => t.id !== 'a') };
+  assert.deepEqual(s.days[D0].done.sort(), ['a', 'b', 'c']);
+});
+
+test('dayIndex is 1-based and continues past 66', () => {
+  const s = newState(D0, T);
+  assert.equal(dayIndex(s, D0), 1);
+  assert.equal(dayIndex(s, addDays(D0, 66)), 67);
+});
+
+test('importState rejects invalid input and accepts valid state', () => {
+  assert.throws(() => importState('{'));
+  assert.throws(() => importState('{"a":1}'));
+  const s = newState(D0, T);
+  assert.deepEqual(importState(JSON.stringify(s)), s);
+});
+
+test('suggestTasks returns 4-6 tasks with valid difficulty', () => {
+  const t = suggestTasks({ sleep: 'bad', sport: 'none', screen: 'high', mind: 'none', goal: 'discipline' });
+  assert.ok(t.length >= 4 && t.length <= 6);
+  for (const x of t) assert.ok(['easy', 'medium', 'hard'].includes(x.difficulty) && x.id && x.title);
+});
