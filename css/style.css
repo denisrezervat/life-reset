@@ -235,3 +235,22 @@ nav#tabs button.badge::after { content: ""; position: absolute; top: 8px; left: 
 .grid66 .today { animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 50% { box-shadow: 0 0 12px var(--cyan-hi); } }
 @media (prefers-reduced-motion: reduce) { .grid66 div, .quest .btn { animation: none !important; } }
+
+/* Ecranul Azi în stilul variantei D: fișă + fereastră „Notificare”. */
+.sheet { display: grid; grid-template-columns: auto 1fr; gap: 8px 18px; align-items: center; }
+.sheet-lv { display: flex; flex-direction: column; align-items: center; min-width: 62px; }
+.sheet-lv span { font-size: .75rem; letter-spacing: .2em; color: var(--muted); }
+.sheet-lv b { font-size: 3rem; line-height: .9; color: #fff; text-shadow: var(--glow); }
+.sheet-grid { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 0; font-size: .95rem; }
+.sheet-grid dt { color: var(--muted); letter-spacing: .08em; }
+.sheet-grid dd { margin: 0; text-align: right; font-weight: 700; }
+.sheet-grid .rank-S { color: var(--gold); }
+.sheet-bar { grid-column: 1 / -1; }
+.dayhead .center.sub { font-size: .95rem; }
+.notice { margin-top: 22px; text-align: center; }
+.notice .tasks, .notice .mission-foot { text-align: left; }
+.notice-tab { position: absolute; top: -13px; left: 50%; transform: translateX(-50%); padding: 2px 14px; background: var(--bg);
+  border: 1px solid var(--cyan); color: var(--cyan-hi); font-weight: 700; letter-spacing: .25em; font-size: .85rem; white-space: nowrap; }
+.notice-sub { margin: 6px 0 2px; color: var(--cyan-hi); opacity: .85; min-height: 1.4em; }
+.notice-title { margin: 0 0 12px; font-size: 1.45rem; letter-spacing: .06em; text-transform: none; color: #fff; text-shadow: var(--glow); }
+.notice .mission-foot { flex-wrap: wrap; gap: 4px 12px; }

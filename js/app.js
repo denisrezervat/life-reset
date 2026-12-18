@@ -244,6 +244,30 @@ function renderOnboarding(step = 0, answers = {}) {
   };
 }
 
+let leftTimer = null;
+// Timp până la miezul nopții (local), hh:mm:ss.
+function timeLeft() {
+  const n = new Date(), m = new Date(n); m.setHours(24, 0, 0, 0);
+  const t = Math.max(0, Math.floor((m - n) / 1000));
+  return [t / 3600, (t % 3600) / 60, t % 60].map((x) => String(Math.floor(x)).padStart(2, '0')).join(':');
+}
+
+// Fișa jucătorului de pe ecranul Azi: nivel mare + rang, titlu, EXP, zi.
+function sheet(idx) {
+  const li = levelInfo(state.xp), r = rankFor(li.level);
+  const title = state.title ? ACHIEVEMENTS.find((a) => a.id === state.title)?.name : null;
+  return `<section class="panel sheet">
+    <div class="sheet-lv"><span>NIVEL</span><b>${li.level}</b></div>
+    <dl class="sheet-grid">
+      <dt>RANG</dt><dd class="rank-${r}">${r}</dd>
+      <dt>TITLU</dt><dd>${title ? esc(title) : '—'}</dd>
+      <dt>EXP</dt><dd>${li.intoLevel} / ${li.needed}</dd>
+      <dt>ZIUA</dt><dd>${idx} / ${state.programLength}</dd>
+    </dl>
+    <div class="xpbar sheet-bar"><i style="width:${(li.intoLevel / li.needed) * 100}%"></i></div>
+  </section>`;
+}
+
 function renderToday() {
   const today = todayStr();
   const idx = dayIndex(state, viewDate);
@@ -254,29 +278,32 @@ function renderToday() {
   const q = quoteFor(viewDate);
   const earned = Object.values(state.days[viewDate]?.xp ?? {}).reduce((a, b) => a + b, 0);
   view.innerHTML = `
-    ${statusBar()}
+    ${sheet(idx)}
     <div class="dayhead">
       <button class="icon-btn" id="prev" aria-label="Ziua anterioară" ${viewDate <= state.startDate ? 'disabled' : ''}>‹</button>
-      <div class="center"><h1>ZIUA ${idx} / ${state.programLength}</h1>
-        <div class="sub">${viewDate === today ? 'Azi' : niceDate(viewDate)} · serie ${liveStreak()} · înghețări ${state.freezes}</div></div>
+      <div class="center sub">${viewDate === today ? 'Azi' : niceDate(viewDate)} · serie ${liveStreak()} · înghețări ${state.freezes}</div>
       <button class="icon-btn" id="next" aria-label="Ziua următoare" ${viewDate >= today ? 'disabled' : ''}>›</button>
     </div>
     ${over ? `<div class="panel"><p style="margin-top:0">Ai terminat cele ${state.programLength} de zile. Continui încă 66?</p><button class="btn small" id="extend">Prelungește</button></div>` : ''}
-    <section class="panel ${greeted ? '' : 'open'}">
-      <div class="ptitle">Misiune zilnică</div>
-      ${viewDate === today && !greeted ? '<p class="sys" id="msg"></p>' : ''}
+    <section class="panel notice ${greeted ? '' : 'open'}">
+      <div class="notice-tab">! NOTIFICARE</div>
+      ${viewDate === today && !greeted ? '' : '<p class="notice-sub">Ai primit o misiune zilnică.</p>'}
+      <h2 class="notice-title">Misiune zilnică</h2>
+      ${viewDate === today && !greeted ? '<p class="notice-sub" id="msg"></p>' : ''}
       ${past ? '<p class="sys">Zi închisă. O poți doar vedea.</p>' : ''}
       <ul class="tasks">${state.tasks.map((t) => `<li><button class="task ${t.difficulty} ${done.includes(t.id) ? 'done' : ''}" data-id="${t.id}" aria-pressed="${done.includes(t.id)}" ${past ? 'disabled' : ''}>
         <span class="box"></span><span class="name">${esc(t.title)}</span>
         <span class="meta"><b>+${XP[t.difficulty]} XP</b>+1 ${SHORT[t.attr]}</span></button></li>`).join('')}</ul>
       ${state.tasks.length ? '' : '<p class="muted">Nu ai sarcini. Adaugă din Setări.</p>'}
-      <div class="mission-foot"><span>Progres <b>${done.filter((d) => state.tasks.some((t) => t.id === d)).length}/${state.tasks.length}</b></span><span>Câștigat azi <b>${earned} XP</b></span></div>
+      <div class="mission-foot"><span>Progres <b>${done.filter((d) => state.tasks.some((t) => t.id === d)).length}/${state.tasks.length}</b>${viewDate === today && !complete ? ` · timp rămas <b id="left">${timeLeft()}</b>` : ''}</span><span>Câștigat azi <b>${earned} XP</b></span></div>
       ${complete ? '<div class="clear">MISIUNE ÎNDEPLINITĂ</div>' : ''}
       ${state.settings.hardMode && !complete && !past ? `<div class="warn"><b>AVERTISMENT</b> · Dacă misiunea nu e îndeplinită până la miezul nopții: −${HARD_MODE_PENALTY} XP și seria se pierde${state.freezes ? ' (ai o înghețare care te protejează)' : ''}.</div>` : ''}
     </section>
     ${viewDate === today ? workoutPanel() + questsPanel() : ''}
     <section class="panel quote"><div class="cat">Mesaj · ${q.cat}</div><p>${q.text}</p></section>`;
-  if (viewDate === today && !greeted) { typeText(view.querySelector('#msg'), complete ? 'Misiunea de azi e îndeplinită. Odihnește-te.' : 'Misiunea zilnică a sosit.'); play('open'); greeted = true; }
+  if (viewDate === today && !greeted) { typeText(view.querySelector('#msg'), complete ? 'Misiunea de azi e îndeplinită. Odihnește-te.' : 'Ai primit o misiune zilnică.'); play('open'); greeted = true; }
+  clearInterval(leftTimer);
+  if (view.querySelector('#left')) leftTimer = setInterval(() => { const el = view.querySelector('#left'); if (el) el.textContent = timeLeft(); else clearInterval(leftTimer); }, 1000);
   view.querySelector('#prev').onclick = () => { viewDate = addDays(viewDate, -1); render(); };
   view.querySelector('#next').onclick = () => { viewDate = addDays(viewDate, 1); render(); };
   view.querySelector('#extend')?.addEventListener('click', () => { state.programLength += 66; save(); toast('Program prelungit cu 66 de zile'); render(); });
@@ -301,7 +328,7 @@ function workoutPanel() {
     <div class="ptitle">Antrenament zilnic</div>
     <ul class="tasks">${plan.items.map((it) => `<li><div class="task medium ${done ? 'done' : ''}"><span class="box"></span><span class="name">${it.name}</span><span class="meta"><b>${amountText(it)}</b>${plan.rounds} runde</span></div></li>`).join('')}</ul>
     <div class="mission-foot"><span>Dificultate <b>${DIFF_WK[plan.difficulty]}</b> · ~15 min</span><span>Recompensă <b>+${WORKOUT_XP} XP</b></span></div>
-    ${done ? '<div class="clear">ANTRENAMENT ÎNCHEIAT</div>' : '<div class="actions"><button class="btn" id="wstart" style="width:100%">Începe antrenamentul</button></div>'}
+    ${done ? '<div class="clear">ANTRENAMENT ÎNCHEIAT</div>' : '<div class="actions"><button class="btn" id="wstart" style="width:100%">Acceptă antrenamentul</button></div>'}
   </section>`;
 }
 
