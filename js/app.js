@@ -86,7 +86,7 @@ function shake() {
 function confetti() {
   const box = document.createElement('div');
   box.className = 'confetti';
-  const colors = ['#4cc9ff', '#b5ecff', '#5ee6a8', '#ffcf5a'];
+  const colors = ['#fa6902', '#f5ecda', '#5ee6a8', '#ffcf5a'];
   for (let i = 0; i < 50; i++) {
     const p = document.createElement('i');
     p.style.left = Math.random() * 100 + 'vw';
@@ -479,7 +479,7 @@ function renderProgress() {
     <section class="panel">
       <div class="ptitle">Cele ${state.programLength} de zile</div>
       <div class="grid66 lit">${cells.join('')}</div>
-      <div class="legend"><span><i style="background:var(--cyan)"></i>Îndeplinită</span><span><i style="background:rgba(181,236,255,.4)"></i>Salvată cu înghețare</span><span><i style="background:rgba(255,93,108,.4)"></i>Ratată</span></div>
+      <div class="legend"><span><i style="background:var(--cyan)"></i>Îndeplinită</span><span><i style="background:rgba(245,236,218,.4)"></i>Salvată cu înghețare</span><span><i style="background:rgba(255,93,108,.4)"></i>Ratată</span></div>
       <p class="muted" style="margin-bottom:0">Câștigi o înghețare la fiecare 7 zile la rând. Ea îți salvează seria automat dacă ratezi o zi.</p>
     </section>`;
   view.querySelectorAll('[data-alloc]').forEach((b) => b.onclick = () => {
@@ -499,7 +499,7 @@ function renderSettings() {
       <label class="setting"><span>Mod greu<small>Misiune ratată fără înghețare: −${HARD_MODE_PENALTY} XP și seria de la zero.</small></span>
         <input type="checkbox" class="switch" id="hard" ${state.settings.hardMode ? 'checked' : ''}></label>
       <label class="setting"><span>Dificultate antrenament<small>Automat: crește cu rangul tău.</small></span>
-        <select id="wdiff" style="background:rgba(4,14,28,.9);border:1px solid var(--cyan-dim);padding:8px">${Object.entries({ auto: 'Automat', ...DIFF_WK }).map(([k, l]) => `<option value="${k}" ${k === (state.settings.workoutDiff ?? 'auto') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+        <select id="wdiff" style="background:rgba(25,22,20,.9);border:1px solid var(--cyan-dim);padding:8px">${Object.entries({ auto: 'Automat', ...DIFF_WK }).map(([k, l]) => `<option value="${k}" ${k === (state.settings.workoutDiff ?? 'auto') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="setting" style="border:0"><span>Sunete și vibrații</span><input type="checkbox" class="switch" id="snd" ${state.settings.sound ? 'checked' : ''}></label>
     </section>
     <section class="panel">
