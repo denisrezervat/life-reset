@@ -92,3 +92,4 @@ export function setMusicVolume(v) {
 }
 
 export const isPlaying = () => playing;
+export const isRunning = () => playing && ctx?.state === 'running';

@@ -120,6 +120,27 @@ export function suggestTasks(a) {
   return t;
 }
 
+// Sarcini care cresc: primul număr din titlu urcă cu `step` la fiecare `every` zile, până la `max`.
+export function taskTitle(t, dayIdx) {
+  const g = t.grow;
+  if (!g || !g.step) return t.title;
+  return t.title.replace(/\d+/, (n) => {
+    const v = Number(n) + g.step * Math.floor((Math.max(1, dayIdx) - 1) / g.every);
+    return String(g.max ? Math.min(v, g.max) : v);
+  });
+}
+
+// Creșteri implicite pentru sarcinile propuse la pornire (grow: null = alegerea omului, nu o atingem).
+const DEFAULT_GROWTH = {
+  'Citește 10 pagini': { step: 5, every: 7, max: 50 },
+  '30 de minute de sport': { step: 5, every: 14, max: 60 },
+  'Plimbare de 20 de minute': { step: 5, every: 14, max: 45 },
+  '10 minute de meditație': { step: 2, every: 7, max: 30 },
+};
+export function withDefaultGrowth(s) {
+  return { ...s, tasks: s.tasks.map((t) => t.grow === undefined && DEFAULT_GROWTH[t.title] ? { ...t, grow: { ...DEFAULT_GROWTH[t.title] } } : t) };
+}
+
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const nat = (n) => Number.isInteger(n) && n >= 0;
 
@@ -128,7 +149,8 @@ export function importState(json) {
   const ok = s && typeof s === 'object'
     && DATE.test(s.startDate) && DATE.test(s.lastProcessed)
     && Array.isArray(s.tasks) && s.tasks.every((t) => t && typeof t.id === 'string' && /^[\w-]+$/.test(t.id)
-      && typeof t.title === 'string' && Object.hasOwn(XP, t.difficulty) && (t.attr === undefined || Object.hasOwn(ATTRS, t.attr)))
+      && typeof t.title === 'string' && Object.hasOwn(XP, t.difficulty) && (t.attr === undefined || Object.hasOwn(ATTRS, t.attr))
+      && (t.grow == null || (nat(t.grow.step) && Number.isInteger(t.grow.every) && t.grow.every > 0 && (t.grow.max === undefined || nat(t.grow.max)))))
     && s.days && typeof s.days === 'object'
     && Object.entries(s.days).every(([d, v]) => DATE.test(d) && v && Array.isArray(v.done))
     && [s.xp, s.streak, s.bestStreak, s.freezes].every(nat) && Number.isInteger(s.programLength) && s.programLength > 0

@@ -1,5 +1,5 @@
 // Network-first: online primești mereu ultima versiune, offline merge din cache.
-const VERSION = 'lr-v9';
+const VERSION = 'lr-v10';
 const FILES = ['./', 'index.html', 'css/style.css', 'js/app.js', 'js/logic.js', 'js/content.js', 'js/sounds.js', 'js/tools.js', 'js/workout.js', 'js/rpg.js', 'js/music.js',
   'manifest.webmanifest', 'icons/icon.svg', 'fonts/rajdhani-500.woff2', 'fonts/rajdhani-500-ext.woff2', 'fonts/rajdhani-700.woff2', 'fonts/rajdhani-700-ext.woff2', 'icons/icon-192.png', 'icons/icon-512.png'];
 

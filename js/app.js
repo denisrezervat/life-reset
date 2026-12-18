@@ -1,10 +1,10 @@
 import {
   newState, dayIndex, toggleTask, isDayComplete, processDays, levelInfo, rankFor, attrPoints, ATTRS,
-  suggestTasks, importState, addDays, todayStr, newId, XP, HARD_MODE_PENALTY,
+  suggestTasks, importState, addDays, todayStr, newId, XP, HARD_MODE_PENALTY, taskTitle, withDefaultGrowth,
 } from './logic.js';
 import { QUOTES, CATEGORIES, QUESTIONS } from './content.js';
 import { play, setEnabled } from './sounds.js';
-import { startMusic, stopMusic, setMusicVolume } from './music.js';
+import { startMusic, stopMusic, setMusicVolume, isRunning } from './music.js';
 import { renderTools, leaveTools } from './tools.js';
 import { weeklyQuests, questProgress, claimQuest, questKey, QUEST_XP, ACHIEVEMENTS, unlocked, freePoints, allocatePoint, attrValues, POINTS_PER_LEVEL } from './rpg.js';
 import { workoutFor, autoDifficulty, completeWorkout, workoutStats, WORKOUT_XP, REST_SECONDS } from './workout.js';
@@ -228,11 +228,11 @@ function renderOnboarding(step = 0, answers = {}) {
     view.querySelectorAll('.choice').forEach((b) => b.onclick = () => renderOnboarding(step + 1, { ...answers, [q.key]: b.dataset.v }));
     return;
   }
-  const tasks = suggestTasks(answers);
+  const tasks = withDefaultGrowth({ tasks: suggestTasks(answers) }).tasks;
   view.innerHTML = `<div class="onb"><div class="panel open">
     <div class="ptitle">Misiune zilnică</div>
     <p class="sys" id="msg"></p>
-    <ul class="tasks">${tasks.map((t) => `<li><div class="task ${t.difficulty}"><span class="box"></span><span class="name">${esc(t.title)}</span>
+    <ul class="tasks">${tasks.map((t) => `<li><div class="task ${t.difficulty}"><span class="box"></span><span class="name">${esc(taskTitle(t, 1))}${t.grow ? ' <small class="grow">↑ crește</small>' : ''}</span>
       <span class="meta"><b>+${XP[t.difficulty]} XP</b>+1 ${SHORT[t.attr]}</span></div></li>`).join('')}</ul>
     <div class="actions"><button class="btn" id="start">Începe ziua 1</button></div></div></div>`;
   typeText(view.querySelector('#msg'), 'Misiunea ta a fost generată. Îndeplinește-o în fiecare zi.');
@@ -293,7 +293,7 @@ function renderToday() {
       ${viewDate === today && !greeted ? '<p class="notice-sub" id="msg"></p>' : ''}
       ${past ? '<p class="sys">Zi închisă. O poți doar vedea.</p>' : ''}
       <ul class="tasks">${state.tasks.map((t) => `<li><button class="task ${t.difficulty} ${done.includes(t.id) ? 'done' : ''}" data-id="${t.id}" aria-pressed="${done.includes(t.id)}" ${past ? 'disabled' : ''}>
-        <span class="box"></span><span class="name">${esc(t.title)}</span>
+        <span class="box"></span><span class="name">${esc(taskTitle(t, idx))}</span>
         <span class="meta"><b>+${XP[t.difficulty]} XP</b>+1 ${SHORT[t.attr]}</span></button></li>`).join('')}</ul>
       ${state.tasks.length ? '' : '<p class="muted">Nu ai sarcini. Adaugă din Setări.</p>'}
       <div class="mission-foot"><span>Progres <b>${done.filter((d) => state.tasks.some((t) => t.id === d)).length}/${state.tasks.length}</b>${viewDate === today && !complete ? ` · timp rămas <b id="left">${timeLeft()}</b>` : ''}</span><span>Câștigat azi <b>${earned} XP</b></span></div>
@@ -540,7 +540,8 @@ function renderSettings() {
         <select data-f="attr" aria-label="Atribut">${Object.entries(ATTRS).map(([k, l]) => `<option value="${k}" ${k === t.attr ? 'selected' : ''}>${l}</option>`).join('')}</select>
         <button class="icon-btn" data-a="up" aria-label="Mută sus" ${i === 0 ? 'disabled' : ''}>↑</button>
         <button class="icon-btn" data-a="down" aria-label="Mută jos" ${i === state.tasks.length - 1 ? 'disabled' : ''}>↓</button>
-        <button class="icon-btn" data-a="del" aria-label="Șterge">✕</button></div>`).join('')}</div>
+        <button class="icon-btn" data-a="del" aria-label="Șterge">✕</button>
+        ${/\d/.test(t.title) ? `<label class="grow-row">Crește cu <input type="number" min="0" max="999" inputmode="numeric" data-f="step" value="${t.grow?.step ?? 0}" aria-label="Creștere"> la fiecare <input type="number" min="1" max="66" inputmode="numeric" data-f="every" value="${t.grow?.every ?? 7}" aria-label="Zile între creșteri"> zile</label>` : ''}</div>`).join('')}</div>
       <div class="actions"><button class="btn ghost small" id="add">Adaugă sarcină</button></div>
       <p class="muted" style="margin-bottom:0">Schimbările nu afectează zilele trecute.</p>
     </section>
@@ -568,8 +569,15 @@ function renderSettings() {
     const row = e.target.closest('.edit-task'); const f = e.target.dataset.f;
     if (!row || !f) return;
     const v = e.target.value.trim();
-    if (f === 'title' && !v) { e.target.value = state.tasks[row.dataset.i].title; return; }
-    state.tasks[row.dataset.i][f] = v; save();
+    const t = state.tasks[row.dataset.i];
+    if (f === 'title' && !v) { e.target.value = t.title; return; }
+    if (f === 'step' || f === 'every') {
+      const n = Math.max(f === 'every' ? 1 : 0, Math.floor(Number(v)) || 0);
+      e.target.value = n;
+      const g = { step: 0, every: 7, ...(t.grow ?? {}), [f]: n };
+      t.grow = g.step ? g : null; save(); return;
+    }
+    t[f] = v; save();
   });
   $('#tl').addEventListener('click', (e) => {
     const a = e.target.dataset.a; if (!a) return;
@@ -657,11 +665,19 @@ document.addEventListener('visibilitychange', () => {
 });
 
 state = load();
+if (state) state = withDefaultGrowth(state);
 if (state) { setEnabled(state.settings.sound); save(); checkAchievements(!state.seen); }
 
 // Muzica pornește doar după o atingere (regula browserelor) și se oprește când aplicația nu e vizibilă.
 setMusicVolume(state?.settings.musicVolume ?? 0.5);
-document.addEventListener('pointerdown', () => { if (state?.settings.music && !document.hidden) startMusic(); }, { once: true });
+// Pe telefon, doar ridicarea degetului (nu apăsarea) deblochează sunetul, deci ascultăm mai multe gesturi până merge.
+const unlock = () => {
+  if (!state?.settings.music || document.hidden) return;
+  startMusic();
+  if (isRunning()) for (const ev of GESTURES) document.removeEventListener(ev, unlock, true);
+};
+const GESTURES = ['pointerup', 'touchend', 'click', 'keydown'];
+for (const ev of GESTURES) document.addEventListener(ev, unlock, true);
 document.addEventListener('visibilitychange', () => {
   if (!state?.settings.music) return;
   document.hidden ? stopMusic() : startMusic();

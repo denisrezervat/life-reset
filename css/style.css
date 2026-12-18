@@ -254,3 +254,6 @@ nav#tabs button.badge::after { content: ""; position: absolute; top: 8px; left: 
 .notice-sub { margin: 6px 0 2px; color: var(--cyan-hi); opacity: .85; min-height: 1.4em; }
 .notice-title { margin: 0 0 12px; font-size: 1.45rem; letter-spacing: .06em; text-transform: none; color: #fff; text-shadow: var(--glow); }
 .notice .mission-foot { flex-wrap: wrap; gap: 4px 12px; }
+.grow-row { flex: 1 1 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: .9rem; color: var(--muted); }
+.grow-row input { flex: 0 0 64px; padding: 6px; text-align: center; }
+.grow { color: var(--cyan); font-size: .75rem; letter-spacing: .04em; }

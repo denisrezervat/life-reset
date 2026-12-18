@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   newState, dayIndex, toggleTask, isDayComplete, processDays,
-  levelInfo, suggestTasks, importState, addDays, rankFor, attrPoints, ATTRS,
+  levelInfo, suggestTasks, importState, addDays, rankFor, attrPoints, ATTRS, taskTitle, withDefaultGrowth,
 } from '../js/logic.js';
 
 const T = [
@@ -162,4 +162,31 @@ test('suggestTasks gives every task a valid attribute; import accepts tasks with
   const s = newState(D0, T);
   assert.equal(importState(JSON.stringify(s)).tasks[0].attr, 'dis');
   assert.throws(() => importState(JSON.stringify({ ...s, tasks: [{ id: 'x', title: 'X', difficulty: 'easy', attr: 'zzz' }] })));
+});
+
+test('taskTitle grows the first number over time and caps at max', () => {
+  const t = { title: 'Citește 10 pagini', grow: { step: 5, every: 7, max: 30 } };
+  assert.equal(taskTitle(t, 1), 'Citește 10 pagini');
+  assert.equal(taskTitle(t, 7), 'Citește 10 pagini');
+  assert.equal(taskTitle(t, 8), 'Citește 15 pagini');
+  assert.equal(taskTitle(t, 15), 'Citește 20 pagini');
+  assert.equal(taskTitle(t, 66), 'Citește 30 pagini');
+  assert.equal(taskTitle({ title: 'Duș rece' }, 40), 'Duș rece');
+  assert.equal(taskTitle({ title: 'Duș rece', grow: { step: 5, every: 7 } }, 40), 'Duș rece');
+  assert.equal(taskTitle({ title: 'Bea 2 litri', grow: { step: 0, every: 7 } }, 40), 'Bea 2 litri');
+});
+
+test('withDefaultGrowth adds growth to known default tasks only, once', () => {
+  const s = { tasks: [{ id: 'a', title: 'Citește 10 pagini' }, { id: 'b', title: 'Duș rece' }, { id: 'c', title: 'Citește 10 pagini', grow: null }] };
+  const out = withDefaultGrowth(s);
+  assert.deepEqual(out.tasks[0].grow, { step: 5, every: 7, max: 50 });
+  assert.equal(out.tasks[1].grow, undefined);
+  assert.equal(out.tasks[2].grow, null);
+});
+
+test('importState accepts tasks with grow and rejects bad grow', () => {
+  const s = newState('2026-01-01', [{ id: 'a', title: 'Citește 10 pagini', difficulty: 'easy', attr: 'int', grow: { step: 5, every: 7, max: 50 } }]);
+  assert.ok(importState(JSON.stringify(s)));
+  s.tasks[0].grow = { step: -1, every: 0 };
+  assert.throws(() => importState(JSON.stringify(s)));
 });
