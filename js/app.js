@@ -4,6 +4,7 @@ import {
 } from './logic.js';
 import { QUOTES, CATEGORIES, QUESTIONS } from './content.js';
 import { play, setEnabled } from './sounds.js';
+import { startMusic, stopMusic, setMusicVolume } from './music.js';
 import { renderTools, leaveTools } from './tools.js';
 import { weeklyQuests, questProgress, claimQuest, questKey, QUEST_XP, ACHIEVEMENTS, unlocked, freePoints, allocatePoint, attrValues, POINTS_PER_LEVEL } from './rpg.js';
 import { workoutFor, autoDifficulty, completeWorkout, workoutStats, WORKOUT_XP, REST_SECONDS } from './workout.js';
@@ -527,7 +528,9 @@ function renderSettings() {
         <input type="checkbox" class="switch" id="hard" ${state.settings.hardMode ? 'checked' : ''}></label>
       <label class="setting"><span>Dificultate antrenament<small>Automat: crește cu rangul tău.</small></span>
         <select id="wdiff" style="background:rgba(2,10,22,.9);border:1px solid var(--cyan-dim);padding:8px">${Object.entries({ auto: 'Automat', ...DIFF_WK }).map(([k, l]) => `<option value="${k}" ${k === (state.settings.workoutDiff ?? 'auto') ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
-      <label class="setting" style="border:0"><span>Sunete și vibrații</span><input type="checkbox" class="switch" id="snd" ${state.settings.sound ? 'checked' : ''}></label>
+      <label class="setting"><span>Sunete și vibrații</span><input type="checkbox" class="switch" id="snd" ${state.settings.sound ? 'checked' : ''}></label>
+      <label class="setting"><span>Muzică de fundal<small>Compusă în aplicație, se oprește când ieși din ea.</small></span><input type="checkbox" class="switch" id="mus" ${state.settings.music ? 'checked' : ''}></label>
+      <label class="setting" style="border:0"><span>Volum muzică</span><input type="range" id="musvol" min="0" max="100" value="${Math.round((state.settings.musicVolume ?? 0.5) * 100)}" style="width:140px;accent-color:var(--cyan)"></label>
     </section>
     <section class="panel">
       <div class="ptitle">Sarcini</div>
@@ -558,6 +561,9 @@ function renderSettings() {
   $('#wdiff').onchange = (e) => { state.settings.workoutDiff = e.target.value; save(); };
   $('#hard').onchange = (e) => { state.settings.hardMode = e.target.checked; save(); };
   $('#snd').onchange = (e) => { state.settings.sound = e.target.checked; setEnabled(e.target.checked); save(); play('check'); };
+  $('#mus').onchange = (e) => { state.settings.music = e.target.checked; save(); e.target.checked ? startMusic() : stopMusic(); };
+  $('#musvol').oninput = (e) => { state.settings.musicVolume = e.target.value / 100; setMusicVolume(state.settings.musicVolume); };
+  $('#musvol').onchange = () => save();
   $('#tl').addEventListener('change', (e) => {
     const row = e.target.closest('.edit-task'); const f = e.target.dataset.f;
     if (!row || !f) return;
@@ -652,6 +658,14 @@ document.addEventListener('visibilitychange', () => {
 
 state = load();
 if (state) { setEnabled(state.settings.sound); save(); checkAchievements(!state.seen); }
+
+// Muzica pornește doar după o atingere (regula browserelor) și se oprește când aplicația nu e vizibilă.
+setMusicVolume(state?.settings.musicVolume ?? 0.5);
+document.addEventListener('pointerdown', () => { if (state?.settings.music && !document.hidden) startMusic(); }, { once: true });
+document.addEventListener('visibilitychange', () => {
+  if (!state?.settings.music) return;
+  document.hidden ? stopMusic() : startMusic();
+});
 render();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
