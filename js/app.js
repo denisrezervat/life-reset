@@ -5,6 +5,7 @@ import {
 import { QUOTES, CATEGORIES, QUESTIONS } from './content.js';
 import { play, setEnabled } from './sounds.js';
 import { renderTools, leaveTools } from './tools.js';
+import { weeklyQuests, questProgress, claimQuest, questKey, QUEST_XP, ACHIEVEMENTS, unlocked, freePoints, allocatePoint, attrValues, POINTS_PER_LEVEL } from './rpg.js';
 import { workoutFor, autoDifficulty, completeWorkout, workoutStats, WORKOUT_XP, REST_SECONDS } from './workout.js';
 
 const KEY = 'lifereset.v1';
@@ -53,7 +54,7 @@ function burstAt(el, text, color) {
   if (!el) return;
   const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
   const t = document.createElement('div');
-  t.className = 'fx xp'; t.textContent = text; t.style.left = x + 70 + 'px'; t.style.top = (y - 18) + 'px';
+  t.className = 'fx xp'; t.textContent = text; t.style.left = Math.min(x + 70, innerWidth - 70) + 'px'; t.style.top = (y - 18) + 'px';
   document.body.append(t);
   for (let i = 0; i < 12; i++) {
     const p = document.createElement('div'), a = (i / 12) * Math.PI * 2, d = 24 + Math.random() * 20;
@@ -126,6 +127,7 @@ function toggle(id, date = viewDate) {
   state = toggleTask(state, date, id);
   save();
   const nowComplete = isDayComplete(state, date);
+  setTimeout(() => checkAchievements(), 0);
   const after = levelInfo(state.xp).level;
   const task = state.tasks.find((t) => t.id === id);
   render();
@@ -138,7 +140,7 @@ function toggle(id, date = viewDate) {
     const newRank = rankFor(after) !== rankFor(before);
     play('level'); flash();
     setTimeout(() => systemPopup(newRank ? 'Rang nou' : 'Nivel crescut', newRank ? `RANG ${rankFor(after)}` : `NIVEL ${after}`,
-      newRank ? `Nivelul ${after}` : 'Toate atributele tale contează.', newRank), 150);
+      newRank ? `Nivelul ${after} · +${POINTS_PER_LEVEL} puncte de atribut` : `+${POINTS_PER_LEVEL} puncte de atribut`, newRank), 150);
     if (nowComplete && !wasComplete) confetti();
   } else if (nowComplete && !wasComplete) {
     play('complete'); confetti(); shake(); flash();
@@ -152,8 +154,55 @@ function statusBar() {
   const li = levelInfo(state.xp), r = rankFor(li.level);
   return `<div class="status">
     <div class="rank ${r}" aria-label="Rang ${r}">${r}</div>
-    <div class="lv">NIVEL ${li.level}</div><div class="xpn">${li.intoLevel} / ${li.needed} XP</div>
+    <div class="lv">NIVEL ${li.level}${state.title ? ` <span class="title-tag">${esc(ACHIEVEMENTS.find((a) => a.id === state.title)?.name ?? '')}</span>` : ''}</div><div class="xpn">${li.intoLevel} / ${li.needed} XP</div>
     <div class="xpbar"><i style="width:${(li.intoLevel / li.needed) * 100}%"></i></div></div>`;
+}
+
+// Realizări noi → fereastră „TITLU DEBLOCAT”. La prima rulare le marcăm fără popup.
+function checkAchievements(silent = false) {
+  const now = unlocked(state), seen = state.seen ?? [];
+  const fresh = now.filter((id) => !seen.includes(id));
+  if (!fresh.length && state.seen) return;
+  state.seen = now; save();
+  if (silent) return;
+  fresh.forEach((id, i) => setTimeout(() => {
+    const a = ACHIEVEMENTS.find((x) => x.id === id);
+    play('level'); systemPopup('Titlu deblocat', a.name.toUpperCase(), a.desc, true);
+  }, 2400 * (i + 1)));
+  updateBadge();
+}
+
+function updateBadge() {
+  tabs.querySelector('[data-tab="progress"]')?.classList.toggle('badge', !!state && freePoints(state) > 0);
+}
+
+function questsPanel() {
+  const today = todayStr();
+  return `<section class="panel">
+    <div class="ptitle">Misiuni secundare</div>
+    ${weeklyQuests(today).map((q) => {
+      const p = Math.min(q.target, questProgress(state, today, q.id)), claimed = state.claimed?.[questKey(today, q.id)];
+      return `<div class="quest">
+        <div class="qhead"><b>${q.name}</b><span>${claimed ? 'REVENDICAT' : `+${QUEST_XP} XP`}</span></div>
+        <div class="muted">${q.desc}</div>
+        <div class="qbar"><span class="xpbar"><i style="width:${(p / q.target) * 100}%"></i></span><span>${p}/${q.target}</span></div>
+        ${!claimed && p >= q.target ? `<button class="btn small" data-claim="${q.id}">Revendică</button>` : ''}
+      </div>`;
+    }).join('')}
+    <p class="muted" style="margin:6px 0 0;font-size:.85rem">Misiuni noi în fiecare luni.</p>
+  </section>`;
+}
+
+function claim(id) {
+  const q = weeklyQuests(todayStr()).find((x) => x.id === id);
+  const before = levelInfo(state.xp).level;
+  state = claimQuest(state, todayStr(), q); save();
+  render();
+  const after = levelInfo(state.xp).level;
+  flash(); confetti();
+  if (after > before) { play('level'); systemPopup('Nivel crescut', `NIVEL ${after}`, `+${POINTS_PER_LEVEL} puncte de atribut`); }
+  else { play('complete'); systemPopup('Misiune secundară', `+${QUEST_XP} XP`, q.name, true); }
+  checkAchievements();
 }
 
 function renderOnboarding(step = 0, answers = {}) {
@@ -225,7 +274,7 @@ function renderToday() {
       ${complete ? '<div class="clear">MISIUNE ÎNDEPLINITĂ</div>' : ''}
       ${state.settings.hardMode && !complete && !past ? `<div class="warn"><b>AVERTISMENT</b> · Dacă misiunea nu e îndeplinită până la miezul nopții: −${HARD_MODE_PENALTY} XP și seria se pierde${state.freezes ? ' (ai o înghețare care te protejează)' : ''}.</div>` : ''}
     </section>
-    ${viewDate === today ? workoutPanel() : ''}
+    ${viewDate === today ? workoutPanel() + questsPanel() : ''}
     <section class="panel quote"><div class="cat">Mesaj · ${q.cat}</div><p>${q.text}</p></section>`;
   if (viewDate === today && !greeted) { typeText(view.querySelector('#msg'), complete ? 'Misiunea de azi e îndeplinită. Odihnește-te.' : 'Misiunea zilnică a sosit.'); play('open'); greeted = true; }
   view.querySelector('#prev').onclick = () => { viewDate = addDays(viewDate, -1); render(); };
@@ -233,6 +282,7 @@ function renderToday() {
   view.querySelector('#extend')?.addEventListener('click', () => { state.programLength += 66; save(); toast('Program prelungit cu 66 de zile'); render(); });
   view.querySelectorAll('.task[data-id]').forEach((b) => b.onclick = () => toggle(b.dataset.id));
   view.querySelector('#wstart')?.addEventListener('click', startWorkout);
+  view.querySelectorAll('[data-claim]').forEach((b) => b.onclick = () => claim(b.dataset.claim));
 }
 
 // ---------- Antrenament ----------
@@ -299,6 +349,7 @@ function finishWorkout() {
   refreshDay();
   state = completeWorkout(state, todayStr(), minutes);
   save();
+  checkAchievements();
   wk.phase = 'done'; wk.minutes = minutes;
   renderWorkout(true);
   const sport = state.tasks.find((t) => /sport|antrenament/i.test(t.title));
@@ -379,8 +430,9 @@ function renderJournal() {
 function renderProgress() {
   const today = todayStr();
   const li = levelInfo(state.xp);
-  const pts = attrPoints(state);
-  const maxPts = Math.max(10, ...Object.values(pts));
+  const vals = attrValues(state), free = freePoints(state);
+  const maxV = Math.max(20, ...Object.values(vals));
+  const got = unlocked(state);
   const total = Math.max(state.programLength, dayIndex(state, today));
   const cells = [];
   for (let i = 0; i < total; i++) {
@@ -390,7 +442,7 @@ function renderProgress() {
     else if (state.days[d]?.frozen) cls = 'frozen';
     else if (d < today) cls = 'miss';
     if (d === today) cls += ' today';
-    cells.push(`<div class="${cls}" title="Ziua ${i + 1}">${i + 1}</div>`);
+    cells.push(`<div class="${cls}" style="--i:${i}" title="Ziua ${i + 1}">${i + 1}</div>`);
   }
   const completeDays = Object.keys(state.days).filter((d) => isDayComplete(state, d)).length;
   view.innerHTML = `
@@ -410,16 +462,34 @@ function renderProgress() {
     </section>
     <section class="panel">
       <div class="ptitle">Atribute</div>
-      <div class="attrs">${Object.entries(ATTRS).map(([k, n]) => `<div class="attr"><span class="n">${n}</span>
-        <span class="bar"><i style="width:${(pts[k] / maxPts) * 100}%"></i></span><span class="v">${10 + pts[k]}</span></div>`).join('')}</div>
-      <p class="muted" style="margin-bottom:0">Fiecare sarcină bifată crește atributul ei cu 1.</p>
+      ${free ? `<p class="sys" style="color:var(--gold)">Ai ${free} ${free === 1 ? 'punct liber' : 'puncte libere'}. Apasă + ca să le împarți.</p>` : ''}
+      <div class="attrs">${Object.entries(ATTRS).map(([k, n]) => `<div class="attr ${free ? 'can' : ''}"><span class="n">${n}</span>
+        <span class="bar"><i style="width:${(vals[k] / maxV) * 100}%"></i></span><span class="v">${vals[k]}</span>
+        ${free ? `<button class="plus" data-alloc="${k}" aria-label="Adaugă un punct la ${n}">+</button>` : ''}</div>`).join('')}</div>
+      <p class="muted" style="margin-bottom:0">Fiecare sarcină bifată crește atributul ei cu 1. La fiecare nivel nou primești ${POINTS_PER_LEVEL} puncte de împărțit.</p>
+    </section>
+    <section class="panel">
+      <div class="ptitle">Titluri ${got.length}/${ACHIEVEMENTS.length}</div>
+      <div class="achs">${ACHIEVEMENTS.map((a) => {
+        const on = got.includes(a.id), eq = state.title === a.id;
+        return `<button class="ach ${on ? 'on' : ''} ${eq ? 'eq' : ''}" data-title="${a.id}" ${on ? '' : 'disabled'}><b>${on ? a.name : '???'}</b><span>${a.desc}</span>${eq ? '<i>PURTAT</i>' : ''}</button>`;
+      }).join('')}</div>
+      <p class="muted" style="margin-bottom:0">Apasă un titlu deblocat ca să-l porți lângă nivel.</p>
     </section>
     <section class="panel">
       <div class="ptitle">Cele ${state.programLength} de zile</div>
-      <div class="grid66">${cells.join('')}</div>
+      <div class="grid66 lit">${cells.join('')}</div>
       <div class="legend"><span><i style="background:var(--cyan)"></i>Îndeplinită</span><span><i style="background:rgba(181,236,255,.4)"></i>Salvată cu înghețare</span><span><i style="background:rgba(255,93,108,.4)"></i>Ratată</span></div>
       <p class="muted" style="margin-bottom:0">Câștigi o înghețare la fiecare 7 zile la rând. Ea îți salvează seria automat dacă ratezi o zi.</p>
     </section>`;
+  view.querySelectorAll('[data-alloc]').forEach((b) => b.onclick = () => {
+    state = allocatePoint(state, b.dataset.alloc); save(); play('check');
+    renderProgress(); updateBadge();
+    burstAt(view.querySelector(`[data-alloc="${b.dataset.alloc}"]`) ?? view.querySelector('.attrs'), `+1 ${ATTRS[b.dataset.alloc]}`, 'var(--gold)');
+  });
+  view.querySelectorAll('[data-title]').forEach((b) => b.onclick = () => {
+    state.title = state.title === b.dataset.title ? null : b.dataset.title; save(); play('open'); renderProgress();
+  });
 }
 
 function renderSettings() {
@@ -504,6 +574,7 @@ function renderSettings() {
 function render() {
   if (!state) return renderOnboarding();
   tabs.hidden = false;
+  updateBadge();
   tabs.querySelectorAll('button').forEach((b) => (b.dataset.tab === tab ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current')));
   if (tab === 'workout') { tabs.hidden = true; return wk ? renderWorkout() : go('today'); }
   ({ today: renderToday, journal: renderJournal, tools: () => renderTools(view), progress: renderProgress, settings: renderSettings })[tab]();
@@ -553,7 +624,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 state = load();
-if (state) { setEnabled(state.settings.sound); save(); }
+if (state) { setEnabled(state.settings.sound); save(); checkAchievements(!state.seen); }
 render();
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -133,6 +133,10 @@ export function importState(json) {
     && Object.entries(s.days).every(([d, v]) => DATE.test(d) && v && Array.isArray(v.done))
     && [s.xp, s.streak, s.bestStreak, s.freezes].every(nat) && Number.isInteger(s.programLength) && s.programLength > 0
     && s.settings && typeof s.settings === 'object'
+    && (s.allocated === undefined || (typeof s.allocated === 'object' && Object.entries(s.allocated).every(([k, v]) => Object.hasOwn(ATTRS, k) && nat(v))))
+    && (s.claimed === undefined || typeof s.claimed === 'object')
+    && (s.title === undefined || s.title === null || typeof s.title === 'string')
+    && (s.seen === undefined || Array.isArray(s.seen))
     && (s.workouts === undefined || (typeof s.workouts === 'object' && Object.entries(s.workouts).every(([d, w]) => DATE.test(d) && nat(w?.minutes))));
   if (!ok) throw new Error('Fișier de backup invalid');
   for (const t of s.tasks) t.attr ??= 'dis'; // date din v1, fără atribute
